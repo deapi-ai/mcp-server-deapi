@@ -126,7 +126,7 @@ class TestAudioTranscriptionBugFix:
 
         call_kwargs = mock_client.submit_job.call_args.kwargs
         form_data = call_kwargs["data"]
-        # "1"/"0" is the only spelling Laravel's built-in `boolean` rule accepts in a form field.
+        # "1"/"0" is the only spelling the API's form validation accepts for a boolean field.
         assert form_data["include_ts"] == "0"
         assert form_data["return_result_in_response"] == "1"
 
@@ -1286,7 +1286,7 @@ class TestTranscriptionResultUrl:
 
     @pytest.mark.asyncio
     async def test_image_to_text_returns_result_url_when_not_inline(self):
-        """image_to_text was the last tool still dropping result_url (QA on 0.5.0)."""
+        """Regression: image_to_text was the last tool still dropping result_url (0.5.0)."""
         poll_result = make_mock_poll_result(
             result=None, result_url="https://results.deapi.ai/ocr.txt"
         )

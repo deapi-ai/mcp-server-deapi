@@ -54,7 +54,7 @@ KEY_REFUSED_HINT = (
 def _error_message(body: Dict[str, Any], fallback: str) -> str:
     """The most specific reason an error body gives.
 
-    Laravel's own 422 summary only repeats the first field error ("... (and 1
+    The API's own 422 summary only repeats the first field error ("... (and 1
     more error)"), and some endpoints answer "The given data was invalid." or a
     bare `{"error": ...}`, leaving the actual cause in `errors`. The caller can
     only fix what it is told, so every field message is included.

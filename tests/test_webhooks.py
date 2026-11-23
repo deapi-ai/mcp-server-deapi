@@ -20,7 +20,7 @@ SECRET = "x" * 32
 
 
 class TestWebhookPayloadFields:
-    """Mirror of BaseClientRequest::webhookRules()."""
+    """Mirror of the API's webhook field rules."""
 
     def test_nothing_given_adds_nothing(self):
         assert webhook_payload_fields(None, None) == {}
@@ -210,7 +210,7 @@ class TestEveryGenerationToolForwardsWebhooks:
             result = await text_to_image(prompt="p", model="m", webhook_secret=SECRET)
 
         assert result["success"] is False
-        # QA: it read "Unexpected error: ..." — a rule the API enforces is not unexpected.
+        # Regression: it read "Unexpected error: ..." — a rule the API enforces is not unexpected.
         assert result["error"] == "API error: webhook_secret requires webhook_url"
         real._request.assert_not_awaited()
 

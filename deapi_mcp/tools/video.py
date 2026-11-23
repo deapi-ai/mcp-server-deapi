@@ -165,8 +165,8 @@ async def image_to_video(
     try:
         client = get_client()
         async with client:
-            # A list of (field, file) pairs: repeated `ref_images[]` parts are what
-            # Laravel parses back into an array, in the order sent — and that order
+            # A list of (field, file) pairs: the API reads repeated `ref_images[]`
+            # parts as an array, in the order sent — and that order
             # is what binds each file to its <Picture N> / <Video N> / <Audio N> tag.
             files = []
             if first_frame_image:

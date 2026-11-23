@@ -82,7 +82,7 @@ Tools are organized by category:
 - **Graceful drain**: on SIGTERM uvicorn lets in-flight tool calls finish for up to `MCP_GRACEFUL_SHUTDOWN_SECONDS` (930 s). `create_app()` disables sse-starlette's automatic drain on purpose, since every tool call answers as an SSE stream
 - **Webhooks**: two independent features. Callers may pass `webhook_url`/`webhook_secret` to any generation tool (validated once in `DeapiClient.submit_job`); the API notifies *their* systems. Separately, with `DEAPI_WEBHOOKS_INTERNAL` the server registers itself and the poller waits on the callback instead of sleeping, polling only every `webhook_fallback_poll_interval` as a safety net. The API takes one webhook per job, so a caller's URL wins and that job polls normally. The callback is a wake-up signal only — the tool always makes one final `get_job_status()`, because the webhook payload carries `result_url` but not inline `result`
 - **Card-driven defaults**: `steps`, `fps`, `frames`, `width`, `height` and `guidance` have no fixed defaults in the tools — the API requires them and validates them against the model card, and no single number suits every model (Flux1schnell caps `steps` at 10, Ltxv fixes `fps` at 30, Ltx2 at 24). Generation tools call `ensure_model_cache()` then `resolve_from_card()`; price tools use `resolve_generation_params()`, which also guesses when the card is silent
-- **Form booleans**: a multipart field is a string, and Laravel's built-in `boolean` rule accepts only `"1"`/`"0"` — always render with `form_bool()` from `deapi_mcp/utils.py`
+- **Form booleans**: a multipart field is a string, and the API's form validation accepts only `"1"`/`"0"` for a boolean field — always render with `form_bool()` from `deapi_mcp/utils.py`
 
 ## Adding New Tools
 

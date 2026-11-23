@@ -436,7 +436,7 @@ def _format_request_bounds(
     # --- images
     # `dimension_multiple` is the real grid, and the API snaps to it rather than
     # rejecting. `resolution_step` is the web UI's slider step and is never
-    # enforced (ValidatesDimensionLimits), so it is not shown.
+    # enforced by the API, so it is not shown.
     step = limits.get("dimension_multiple")
     if step and str(step) not in ("0", "1"):
         out.append(f"w/h rounded down to a multiple of {step}")

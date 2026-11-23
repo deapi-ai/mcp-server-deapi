@@ -195,7 +195,7 @@ class TestTranscriptShapes:
 
 class TestSpeech:
     async def test_voice_follows_the_language(self):
-        """Text2AudioRequest checks the voice against that language's own list."""
+        """The speech endpoint checks the voice against that language's own list."""
         from deapi_mcp.tools.audio import text_to_audio
 
         with tool_env("audio", KOKORO) as client:
@@ -268,7 +268,7 @@ class TestSpeech:
 
 class TestVideoUpscale:
     async def test_ranged_model_gets_its_smallest_scale(self):
-        """VideoUpscaleRequest: a model with min/max_scale requires `scale`."""
+        """Video upscale: a model with min/max_scale requires `scale`."""
         from deapi_mcp.tools.video import video_upscale
 
         with tool_env("video", FLASHVSR) as client:
@@ -337,7 +337,7 @@ class TestVideoGeneration:
 
 class TestImages:
     async def test_edit_loras_are_bracketed_form_fields(self):
-        """Image2ImageRequest validates loras as an array; a JSON string is a 422."""
+        """The image edit endpoint validates loras as an array; a JSON string is a 422."""
         from deapi_mcp.tools.image import image_to_image
 
         with tool_env("image") as client:

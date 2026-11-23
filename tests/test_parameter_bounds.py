@@ -4,16 +4,15 @@ A bound in a ``Field`` does two things: it is published in the tool schema as
 a fact, and it rejects the call before the API sees it. Both are wrong when
 the real limit lives on the model card — ``frames<=200`` once refused Ltx2.5's
 valid 241, and ``width<=2048`` would refuse nano-banana-2's 4096 today. The
-API applies the card's own min/max (``applyMinMax`` / ``applySideBounds`` in
-the Laravel form requests) and answers with a clear 422; the enrichment block
-already prints those limits per model.
+API applies the card's own min/max and answers with a clear 422; the enrichment
+block already prints those limits per model.
 
-What stays is what Laravel enforces regardless of model, as a base rule:
+What stays is what the API enforces regardless of model, as an API-wide base rule:
 ``between:1,10240`` on the pixel-priced tools, ``duration 10-600`` and
 ``bpm 30-300`` and ``inference_steps 1-100`` and ``guidance_scale 0-20`` on music,
 ``scale 1-16`` on video upscale, ``speed >= 0.5`` on TTS, and plain sanity floors
-(``>= 1``). Music's guidance is card-driven too, but ``Text2MusicRequest`` also
-applies ``min:0|max:20`` to every model, so its ceiling is a fact.
+(``>= 1``). Music's guidance is card-driven too, but the music endpoint also
+limits it to 0-20 on every model, so its ceiling is a fact.
 """
 
 import inspect
@@ -27,7 +26,7 @@ TOOL_MODULES = (audio, embedding, image, prompt, utility, video)
 # never a ceiling.
 CARD_DRIVEN = {"width", "height", "steps", "guidance_scale", "guidance", "frames", "fps", "speed"}
 
-# Ceilings that are Laravel base rules, not card limits. Key: (tool, parameter).
+# Ceilings that are API-wide base rules, not card limits. Key: (tool, parameter).
 API_CONSTANT_CEILINGS = {
     ("image_remove_background_price", "width"): 10240,
     ("image_remove_background_price", "height"): 10240,
@@ -69,7 +68,7 @@ def bounded_parameters():
 
 
 def test_every_ceiling_is_an_api_constant():
-    """A ceiling not listed as a Laravel base rule is a card limit typed by hand."""
+    """A ceiling not listed as an API-wide base rule is a card limit typed by hand."""
     unexpected = {
         (tool, pname): bounds
         for tool, pname, bounds in bounded_parameters()

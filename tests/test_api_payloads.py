@@ -351,11 +351,11 @@ class TestImagePayloadCleanup:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flag,expected", [(True, "1"), (False, "0")])
-    async def test_image_to_image_enhance_prompt_is_a_laravel_form_boolean(self, flag, expected):
-        """QA blocker: image_to_image(enhance_prompt=…) → 422 "must be true or false".
+    async def test_image_to_image_enhance_prompt_is_a_form_boolean(self, flag, expected):
+        """Regression: image_to_image(enhance_prompt=…) → 422 "must be true or false".
 
-        /images/edits is multipart, and Laravel's built-in `boolean` rule (BaseClientRequest)
-        accepts only "1"/"0" in a form field — "true"/"True"/"on" all fail it.
+        /images/edits is multipart, and the API's form validation accepts only "1"/"0"
+        for a boolean field — "true"/"True"/"on" all fail it.
         """
         client = make_client()
         polling = MagicMock()
@@ -636,7 +636,7 @@ class TestRequestBoundsEnrichment:
         assert "w/h rounded down to a multiple of 16" in text
 
     def test_resolution_step_is_not_a_limit(self):
-        """It is the web UI's slider step; the API never enforces it (ValidatesDimensionLimits)."""
+        """It is the web UI's slider step; the API never enforces it."""
         from deapi_mcp.middleware import _format_model_info
 
         text = _format_model_info(make_card("Flux1schnell", {"resolution_step": 128}))
@@ -748,7 +748,7 @@ class TestRequestBoundsEnrichment:
 
 
 # =============================================================================
-# QA round 1: prompt_boost is an object; a submitted job always keeps its id
+# prompt_boost is an object; a submitted job always keeps its id
 # =============================================================================
 
 
@@ -761,10 +761,9 @@ PROMPT_BOOST = {
 
 
 class TestPromptBoost:
-    """QA blocker: enhance_prompt=true made every status read fail.
+    """Regression: enhance_prompt=true made every status read fail.
 
-    The API returns prompt_boost as an object (JobRequestResultResource::getPromptBoost),
-    the schema said str, so Pydantic rejected the payload after the job had run and
+    The API returns prompt_boost as an object, the schema said str, so Pydantic rejected the payload after the job had run and
     been paid for. The caller got "Unexpected error" with no job_id.
     """
 
@@ -881,13 +880,13 @@ class TestPollerKeepsJobId:
         client.get_job_status.assert_awaited_once()
 
     @pytest.mark.asyncio
-    async def test_unknown_job_id_does_not_leak_the_laravel_class(self):
+    async def test_unknown_job_id_does_not_leak_internal_class_names(self):
         from deapi_mcp.deapi_client import DeapiAPIError
 
         client = make_client()
         client.get_job_status = AsyncMock(
             side_effect=DeapiAPIError(
-                "No query results for model [App\\Models\\JobRequest] job-x", status_code=404
+                "Record [Example\\InternalClass] job-x not found", status_code=404
             )
         )
         with patch("deapi_mcp.tools.utility.get_client", return_value=client):
@@ -901,7 +900,7 @@ class TestPollerKeepsJobId:
 
 
 # =============================================================================
-# QA round 1: tool defaults must come from the model card, not the signature
+# Tool defaults must come from the model card, not the signature
 # =============================================================================
 
 
@@ -911,7 +910,7 @@ def _card(slug, types, defaults):
     return ModelInfo(name=slug, slug=slug, inference_types=types, info={"defaults": defaults})
 
 
-# The cards QA hit, as served by /api/v2/models on 2026-09-15.
+# The cards behind the regression, as served by /api/v2/models on 2026-09-15.
 FLUX_SCHNELL = _card("Flux1schnell", ["txt2img"], {"steps": 4, "width": 768, "height": 768})
 LTXV = _card(
     "Ltxv_13B_0_9_8_Distilled_FP8",
@@ -943,7 +942,7 @@ def patched_with_card(module, card):
 
 
 class TestDefaultsComeFromTheCard:
-    """QA blocker: a call with no parameters returned 422 on Flux1schnell (steps=20,
+    """Regression: a call with no parameters returned 422 on Flux1schnell (steps=20,
     max 10), Ltxv (frames=20/fps=24, both fixed elsewhere) and Ltx2.5 (fps=30, max 24).
     The API requires these fields and validates them against the card, so the only
     default that works is the card's own.
