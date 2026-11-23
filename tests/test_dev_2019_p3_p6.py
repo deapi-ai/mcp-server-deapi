@@ -671,11 +671,11 @@ class TestRequestBoundsEnrichment:
         assert "input image" not in text
 
     def test_timestamp_levels(self):
-        """P5's caveat made visible: only Ct2 does word-level."""
+        """Which ts_level values each model implements is shown, so word-level is not guessed."""
         from deapi_mcp.middleware import _format_model_info
 
         assert "ts_level: segment" in _format_model_info(
-            make_card("WhisperLargeV3", {"timestamp_levels": ["segment"]})
+            make_card("ExampleTranscriber", {"timestamp_levels": ["segment"]})
         )
         assert "ts_level: segment|word" in _format_model_info(
             make_card("WhisperLargeV3Ct2", {"timestamp_levels": ["segment", "word"]})

@@ -428,7 +428,7 @@ def _format_request_bounds(
     - TTS: text length, speed, sample rate (our Field said speed 0.1-3.0;
       Kokoro accepts 0.5-2)
     - transcription: which ts_level values the model implements
-      (WhisperLargeV3 is segment-only; word needs WhisperLargeV3Ct2)
+      (a model may offer segment only; word or char on it is a 422)
     - video / upscale / music / embedding: their own caps
     """
     out: List[str] = []
@@ -543,9 +543,10 @@ def _flag(features: Dict[str, Any], name: str) -> Optional[bool]:
 def _format_transcription(features: Dict[str, Any], limits: Dict[str, Any]) -> List[str]:
     """What a speech-to-text model can do, beyond its ts_level list.
 
-    WhisperLargeV3 and WhisperLargeV3Ct2 differ in exactly these: only Ct2
-    diarizes, and only Ct2 returns a JSON document (text + segments) instead
-    of plain text. Diarizing on WhisperLargeV3 is a 422.
+    Transcription models can differ in exactly these: whether they diarize
+    (diarizing on a model without `supports_diarization` is a 422) and
+    whether they return a JSON document (text + segments, `output_format`
+    json) instead of plain text.
     """
     out: List[str] = []
     if _flag(features, "supports_timestamps") is False:

@@ -178,7 +178,7 @@ class TestImageToTextBugFix:
 
             result = await image_to_text(
                 image=make_base64_image(),
-                model="Nanonets_Ocr_S_F16",
+                model="LightOnOcr_3_4B_Q8",
             )
 
         assert result["success"] is True
@@ -206,13 +206,13 @@ class TestImageToTextBugFix:
 
             await image_to_text(
                 image=make_base64_image(),
-                model="Nanonets_Ocr_S_F16",
+                model="LightOnOcr_3_4B_Q8",
                 format="json",
                 language="en",
             )
 
         form_data = mock_client.submit_job.call_args.kwargs["data"]
-        assert form_data["model"] == "Nanonets_Ocr_S_F16"
+        assert form_data["model"] == "LightOnOcr_3_4B_Q8"
         assert form_data["format"] == "json"
         assert form_data["language"] == "en"
 
@@ -698,7 +698,7 @@ class TestTextToMusic:
 
             await text_to_music(
                 caption="lofi beat",
-                model="AceStep_1_5_Turbo",
+                model="AceStep_1_5_XL_Turbo_INT8",
                 lyrics="[Instrumental]",
                 duration=30,
                 inference_steps=8,

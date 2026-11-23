@@ -3,6 +3,13 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## Unreleased
+
+### Changed
+- The `ts_level` and `diarize` help no longer names `WhisperLargeV3`, which deAPI has
+  retired: it says what a model must list in the model list instead. The default
+  transcription model stays `WhisperLargeV3Ct2`. Tests follow the current models.
+
 ## 0.8.1
 
 ### Changed

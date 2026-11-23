@@ -29,16 +29,16 @@ TimestampLevel = Literal["segment", "word", "char"]
 
 _TS_LEVEL_HELP = (
     "Timestamp granularity: 'segment', 'word' or 'char'; implies include_ts. Only the levels "
-    "a model lists under 'ts_level' in the model list are accepted (WhisperLargeV3: segment "
-    "only). Finer than segment costs 1.5x on models that price it"
+    "a model lists under 'ts_level' in the model list are accepted; others are rejected. "
+    "Finer than segment costs 1.5x on models that price it"
 )
 _DIARIZE_HELP = (
     "Label who is speaking; implies include_ts. Only on models marked 'diarize' in the model "
-    "list (WhisperLargeV3 rejects it). Costs 1.5x, not stacked with a finer ts_level"
+    "list; other models reject it. Costs 1.5x, not stacked with a finer ts_level"
 )
 
-# WhisperLargeV3 ignores `lang`; Ct2 costs the same, honours `lang`, returns segments
-# and supports diarize and word timestamps.
+# The default transcription model: it honours `lang`, returns segments and supports
+# diarize and word timestamps.
 DEFAULT_TRANSCRIPTION_MODEL = "WhisperLargeV3Ct2"
 _MODEL_HELP = (
     "Whisper model from the model list. Default WhisperLargeV3Ct2: honours lang, returns "
