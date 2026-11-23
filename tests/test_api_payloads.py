@@ -1,4 +1,4 @@
-"""Tests for DEV-2019 P3-P6.
+"""Payloads the API validates: TTS mode, job status, transcription and image fields.
 
 Each case pins a payload the API actually validates. The shared failure mode is
 that a wrong or missing field is accepted with a 200 and silently dropped, so
@@ -49,7 +49,7 @@ def patched_audio(client, poll=None):
 
 
 # =============================================================================
-# P3: TTS mode
+# TTS mode
 # =============================================================================
 
 
@@ -142,7 +142,7 @@ class TestTtsMode:
 
 
 # =============================================================================
-# P4: job status carries the failure reason
+# Job status carries the failure reason
 # =============================================================================
 
 
@@ -223,7 +223,7 @@ class TestJobStatusFailure:
 
 
 # =============================================================================
-# P5: parameters that change the result or the price
+# Parameters that change the result or the price
 # =============================================================================
 
 
@@ -302,7 +302,7 @@ class TestTranscriptionParameters:
 
 
 # =============================================================================
-# P6: cleanup — the field names the API actually reads
+# Cleanup — the field names the API actually reads
 # =============================================================================
 
 
@@ -352,7 +352,7 @@ class TestImagePayloadCleanup:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flag,expected", [(True, "1"), (False, "0")])
     async def test_image_to_image_enhance_prompt_is_a_laravel_form_boolean(self, flag, expected):
-        """QA blocker B1b: image_to_image(enhance_prompt=…) → 422 "must be true or false".
+        """QA blocker: image_to_image(enhance_prompt=…) → 422 "must be true or false".
 
         /images/edits is multipart, and Laravel's built-in `boolean` rule (BaseClientRequest)
         accepts only "1"/"0" in a form field — "true"/"True"/"on" all fail it.
@@ -413,7 +413,7 @@ class TestImagePayloadCleanup:
 
 
 # =============================================================================
-# P3 follow-up from live verification: languages/voices per TTS model
+# Languages and voices per TTS model
 # =============================================================================
 
 

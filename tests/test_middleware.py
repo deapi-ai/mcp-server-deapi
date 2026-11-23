@@ -253,7 +253,7 @@ class TestBuildEnrichmentBlock:
 
 
 class TestTestModelOrdering:
-    """DEV-2075: the catalogue interleaves partner test models with ours and
+    """The catalogue interleaves partner test models with ours and
     the enrichment used to keep that order, so gpt-image-* headed the
     text_to_image list with nothing to say they were experimental."""
 

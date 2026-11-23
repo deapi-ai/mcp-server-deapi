@@ -482,7 +482,7 @@ class TestVideoUpscalePrice:
         with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
             from deapi_mcp.tools.video import video_upscale_price
 
-            # Without a video the API needs size and length (DEV-1945): refuse early
+            # Without a video the API needs size and length: refuse early
             result = await video_upscale_price(model="test", width=3840, height=2160)
             assert result["success"] is False
             assert "width, height and duration" in result["error"]
@@ -1205,7 +1205,7 @@ class TestPromptBoosterPrice:
 
 
 # =============================================================================
-# DEV-2019 P2: transcription tools must return result_url
+# Transcription tools must return result_url
 # =============================================================================
 
 

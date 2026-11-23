@@ -1,4 +1,4 @@
-"""Tests for internal completion webhooks (DEV-2019, part B).
+"""Tests for internal completion webhooks.
 
 With DEAPI_WEBHOOKS_INTERNAL on, the API calls this server back when a job
 ends and the waiting tool wakes at once instead of polling every few seconds.

@@ -1,4 +1,4 @@
-"""Tests for DEV-2019: caller-supplied webhooks on generation tools.
+"""Tests for caller-supplied webhooks on generation tools.
 
 The API accepts webhook_url / webhook_secret on every generation endpoint and
 MCP exposed neither. These belong to the caller: the tool still polls and

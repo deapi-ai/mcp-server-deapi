@@ -1,4 +1,4 @@
-"""Tests for DEV-2019 P1: the model catalogue must not be silently truncated.
+"""The model catalogue must not be silently truncated.
 
 The /models endpoint is paginated, defaults to 25 items per page, and caps
 `limit` at 50 server-side. Fetching a single page returned 25 of 30 models and
