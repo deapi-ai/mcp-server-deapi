@@ -191,9 +191,71 @@ async def test_too_long_points_to_the_async_tool(api):
     result = await audio_transcription_sync(audio=AUDIO)
 
     assert result["success"] is False
-    assert "longer than 60 s" in result["error"]
-    assert "Use audio_transcription" in result["error"]
+    assert "too long" in result["error"]
+    assert "up to 60 s and 16 MiB" in result["error"]
+    assert "use audio_transcription" in result["error"]
     assert "66.0 s long" in result["error"]
+
+
+async def test_too_large_for_the_api_points_to_the_async_tool(api):
+    api(
+        422,
+        {
+            "message": "The source file field must not be greater than 16384 kilobytes.",
+            "errors": {
+                "source_file": ["The source file field must not be greater than 16384 kilobytes."]
+            },
+        },
+    )
+
+    result = await audio_transcription_sync(audio=AUDIO)
+
+    assert result["success"] is False
+    assert "too large" in result["error"]
+    assert "use audio_transcription" in result["error"]
+
+
+async def test_a_file_over_16_mib_is_refused_before_the_request(api, monkeypatch):
+    import deapi_mcp.tools.audio as audio_mod
+
+    recorder = api(200, SEGMENT_ONLY)
+    monkeypatch.setattr(audio_mod, "SYNC_TRANSCRIPTION_MAX_BYTES", 10)
+
+    result = await audio_transcription_sync(audio=AUDIO)
+
+    assert result["success"] is False
+    assert "up to 60 s and 16 MiB" in result["error"]
+    assert "use audio_transcription" in result["error"]
+    assert recorder.requests == []
+
+
+async def test_a_file_at_the_size_limit_is_sent(api, monkeypatch):
+    import deapi_mcp.tools.audio as audio_mod
+
+    recorder = api(200, SEGMENT_ONLY)
+    monkeypatch.setattr(audio_mod, "SYNC_TRANSCRIPTION_MAX_BYTES", len(b"fake-mp3-audio-data"))
+
+    result = await audio_transcription_sync(audio=AUDIO)
+
+    assert result["success"] is True
+    assert len(recorder.requests) == 1
+
+
+def test_the_size_limit_is_16_mib():
+    from deapi_mcp.tools.audio import SYNC_TRANSCRIPTION_MAX_BYTES
+
+    assert SYNC_TRANSCRIPTION_MAX_BYTES == 16 * 1024 * 1024
+
+
+async def test_price_over_60_s_is_refused_before_the_request(api):
+    recorder = api(200, {"data": {"price": 0.03}})
+
+    result = await audio_transcription_sync_price(duration_seconds=61)
+
+    assert result["success"] is False
+    assert "61 s long" in result["error"]
+    assert "audio_transcription_price" in result["error"]
+    assert recorder.requests == []
 
 
 async def test_other_file_errors_are_passed_through(api):
@@ -283,7 +345,14 @@ async def test_tools_are_registered_and_describe_when_to_pick_sync():
     tools = {t.name: t for t in await mcp.list_tools(run_middleware=False)}
     sync = tools["audio_transcription_sync"]
     assert "audio_transcription_sync_price" in tools
-    assert "60 s" in sync.description
+    # The limit is the first thing an agent reads, where it picks the tool.
+    assert sync.description.startswith(
+        "Fast transcription for short audio only: up to 60 s and 16 MiB per file."
+    )
+    assert tools["audio_transcription_sync_price"].description.startswith(
+        "Price of fast transcription for short audio only: up to 60 s per file."
+    )
+    assert "16 MiB" in sync.parameters["properties"]["audio"]["description"]
     assert "audio_transcription" in sync.description
     assert "limited availability" in sync.description
     assert sync.parameters["required"] == ["audio"]
