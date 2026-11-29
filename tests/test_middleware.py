@@ -679,6 +679,7 @@ class TestInferenceTypeMapping:
             "audio2text",
             "video2text",
             "video_file2text",
+            "audio_sync2text",
             "img2txt",
             "img-rmbg",
             "img-upscale",

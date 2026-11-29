@@ -299,7 +299,7 @@ USE_REGULAR_TRANSCRIPTION = (
     "(regular transcription) with the same audio."
 )
 _SYNC_MODEL_HELP = (
-    "Synchronous transcription model. Default FluidSpeechPro; detects the language itself"
+    "Synchronous transcription model. Default FluidSpeechPro; detects the language automatically"
 )
 _SYNC_TS_LEVEL_HELP = (
     "Timestamp granularity: 'segment' or 'word'; implies include_ts. Words keep their "
@@ -307,10 +307,9 @@ _SYNC_TS_LEVEL_HELP = (
 )
 # A clip over the API's limits is a 422 under `source_file` saying how long it is and what
 # the endpoint takes ("The audio is ... s long; synchronous transcription takes up to ...")
-# or that the file is over the size cap ("... must not be greater than ... kilobytes").
-_OVER_LIMIT = re.compile(
-    r"s long|takes up to|too long|greater than|too large|kilobytes", re.IGNORECASE
-)
+# or that the file is over the size cap ("The source file field must not be greater than
+# ... kilobytes.").
+_OVER_LIMIT = re.compile(r"s long|takes up to|too long|must not be greater than", re.IGNORECASE)
 
 
 def _field_errors(e: DeapiAPIError, field: str) -> list[str]:
@@ -366,7 +365,7 @@ async def audio_transcription_sync(
     right away: the transcript comes back in this response, with no job and no
     polling. For longer audio, or for diarization, a chosen `lang` or a download
     URL, use audio_transcription (regular transcription). The language is detected
-    and returned. A clip over the API's limits is refused with a message that
+    automatically and returned. A clip over the API's limits is refused with a message that
     states them.
 
     Synchronous transcription is in limited availability; accounts without access
