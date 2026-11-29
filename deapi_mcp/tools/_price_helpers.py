@@ -53,7 +53,7 @@ def resolve_upscale_factor(
     """The `scale` to send for a video upscale, or an error to return instead.
 
     A model that publishes `min_scale`/`max_scale` requires the field and one
-    that publishes neither rejects it (VideoUpscaleRequest). Unset on a ranged
+    that publishes neither rejects it (the video upscale endpoint's rules). Unset on a ranged
     model, the smallest factor is used. With no card at all the caller's value
     is passed through for the API to judge.
     """

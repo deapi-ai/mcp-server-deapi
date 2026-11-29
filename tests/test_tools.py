@@ -126,7 +126,7 @@ class TestAudioTranscriptionBugFix:
 
         call_kwargs = mock_client.submit_job.call_args.kwargs
         form_data = call_kwargs["data"]
-        # "1"/"0" is the only spelling Laravel's built-in `boolean` rule accepts in a form field.
+        # "1"/"0" is the only spelling the API's form validation accepts for a boolean field.
         assert form_data["include_ts"] == "0"
         assert form_data["return_result_in_response"] == "1"
 
@@ -178,7 +178,7 @@ class TestImageToTextBugFix:
 
             result = await image_to_text(
                 image=make_base64_image(),
-                model="Nanonets_Ocr_S_F16",
+                model="LightOnOcr_3_4B_Q8",
             )
 
         assert result["success"] is True
@@ -206,13 +206,13 @@ class TestImageToTextBugFix:
 
             await image_to_text(
                 image=make_base64_image(),
-                model="Nanonets_Ocr_S_F16",
+                model="LightOnOcr_3_4B_Q8",
                 format="json",
                 language="en",
             )
 
         form_data = mock_client.submit_job.call_args.kwargs["data"]
-        assert form_data["model"] == "Nanonets_Ocr_S_F16"
+        assert form_data["model"] == "LightOnOcr_3_4B_Q8"
         assert form_data["format"] == "json"
         assert form_data["language"] == "en"
 
@@ -482,7 +482,7 @@ class TestVideoUpscalePrice:
         with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
             from deapi_mcp.tools.video import video_upscale_price
 
-            # Without a video the API needs size and length (DEV-1945): refuse early
+            # Without a video the API needs size and length: refuse early
             result = await video_upscale_price(model="test", width=3840, height=2160)
             assert result["success"] is False
             assert "width, height and duration" in result["error"]
@@ -698,7 +698,7 @@ class TestTextToMusic:
 
             await text_to_music(
                 caption="lofi beat",
-                model="AceStep_1_5_Turbo",
+                model="AceStep_1_5_XL_Turbo_INT8",
                 lyrics="[Instrumental]",
                 duration=30,
                 inference_steps=8,
@@ -1205,7 +1205,7 @@ class TestPromptBoosterPrice:
 
 
 # =============================================================================
-# DEV-2019 P2: transcription tools must return result_url
+# Transcription tools must return result_url
 # =============================================================================
 
 
@@ -1286,7 +1286,7 @@ class TestTranscriptionResultUrl:
 
     @pytest.mark.asyncio
     async def test_image_to_text_returns_result_url_when_not_inline(self):
-        """image_to_text was the last tool still dropping result_url (QA on 0.5.0)."""
+        """Regression: image_to_text was the last tool still dropping result_url (0.5.0)."""
         poll_result = make_mock_poll_result(
             result=None, result_url="https://results.deapi.ai/ocr.txt"
         )

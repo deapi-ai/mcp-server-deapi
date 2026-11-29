@@ -19,7 +19,7 @@ from ._responses import build_job_response, build_price_response, input_error_re
 
 
 def _lora_form_fields(loras: list[Any]) -> Dict[str, str]:
-    """LoRAs as bracketed multipart keys, which Laravel parses into an array.
+    """LoRAs as bracketed multipart keys, which the API reads as an array.
 
     The edit endpoints validate `loras` as an array (`loras.*.name`,
     `loras.*.weight`); a JSON string in one form field is a 422.
@@ -278,7 +278,7 @@ async def image_to_image(
             await ensure_model_cache(model=model)
             card = resolve_from_card(model, {"steps": steps, "guidance": guidance_scale})
 
-            # Repeated `images[]` parts are what Laravel parses back into an array.
+            # The API reads repeated `images[]` parts as an array.
             if images:
                 upload_files = []
                 for item in images:

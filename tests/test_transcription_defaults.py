@@ -1,7 +1,7 @@
 """Transcription tools default to WhisperLargeV3Ct2 and describe `lang` the same way.
 
-WhisperLargeV3 ignores `lang`; Ct2 costs the same and honours it, so every
-transcription tool and its price tool must default to Ct2 and tell the agent when to set `lang`.
+WhisperLargeV3Ct2 honours `lang`, so every transcription tool and its price tool
+must default to it and tell the agent when to set `lang`.
 """
 
 import inspect

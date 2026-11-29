@@ -65,27 +65,21 @@ The diagram below shows the Client Credentials grant, the simplest to follow. Co
 
 Visit [app.deapi.ai/settings/api-keys](https://app.deapi.ai/settings/api-keys) and create an API token.
 
-### Step 2: Configure Custom Connector
+### Step 2: Add a Custom Connector
 
-In Claude Desktop, add a custom connector with these settings:
-
-```
-Name: deAPI
-
-Remote MCP server URL:
-  http://your-server-domain:8000/mcp
-
-▼ Advanced settings
-OAuth Client ID: deapi-mcp
-OAuth Client Secret: YOUR_DEAPI_TOKEN
-```
+In Claude Desktop or Claude.ai, open **Customize → Connectors → Add custom connector**, name it
+`deAPI` and enter the endpoint `https://your-server-domain/mcp`.
 
 ### Step 3: Connect
 
-Click "Add" and Claude Desktop will automatically:
-1. Discover OAuth endpoints from your server
-2. Exchange your deAPI token for a JWT
-3. Use the JWT for all MCP tool calls
+Click **Add**, then **Connect**. Claude registers itself with the server and opens the deAPI
+sign-in window (see [Public Clients](#public-clients-and-the-sign-in-screen)): paste your API
+key and choose **Allow access**. Claude then uses the access token it received for every tool
+call.
+
+Without the window: under **Advanced settings** choose **Use your own OAuth client**, with
+Client ID `deapi-mcp` and your API key as Client Secret. Claude then exchanges the key for a
+JWT directly, as described above.
 
 ## OAuth Endpoints
 
@@ -107,14 +101,21 @@ Returns OAuth server capabilities:
   "grant_types_supported": ["authorization_code", "client_credentials", "refresh_token"],
   "response_types_supported": ["code"],
   "token_endpoint_auth_methods_supported": [
+    "none",
     "client_secret_post",
     "client_secret_basic"
   ],
   "code_challenge_methods_supported": ["S256"],
   "scopes_supported": [],
-  "service_documentation": "https://api.deapi.ai"
+  "authorization_response_iss_parameter_supported": true,
+  "service_documentation": "https://docs.deapi.ai/execution-modes-and-integrations/mcp-server",
+  "registration_endpoint": "http://your-server:8000/register",
+  "client_id_metadata_document_supported": true
 }
 ```
+
+With `DEAPI_OAUTH_PUBLIC_CLIENTS=false`, `registration_endpoint`,
+`client_id_metadata_document_supported` and the `none` method are left out.
 
 ### Token Endpoint
 
@@ -223,7 +224,8 @@ Environment variables:
 The OAuth implementation is fully backward compatible. You can use:
 
 1. **OAuth flow** (recommended for Claude Desktop):
-   - Configure OAuth Client ID and Secret in connector
+   - Connect and sign in with the key in the deAPI sign-in window, or configure Client ID
+     `deapi-mcp` and the key as Client Secret in the connector
    - Server issues JWT tokens
 
 2. **Direct Bearer token** (backward compatible):
@@ -274,7 +276,9 @@ at the latest when its access token expires (1 hour).
 
 The verdict is cached per key, under an HMAC of the key with a per-process random secret (the
 key itself is never stored or logged): an accepted key for 10 minutes, a refused one for 60
-seconds. Concurrent requests with the same key share one check.
+seconds. A key deAPI refuses on a real call (a `401` to a tool or job status request) is
+recorded as refused for 10 minutes, without a new check, so a JWT carrying it is refused too.
+Concurrent requests with the same key share one check.
 
 Only an explicit `401` from deAPI refuses a key. If deAPI is down, slow (5-second limit) or
 rate-limiting, the key is let through, as if the check did not exist, and that outcome is
@@ -389,9 +393,10 @@ the client opens the sign-in screen again.
 
 ### Redirect URIs and PKCE
 
-- `redirect_uri` must use `http` or `https`, except Cursor's documented callback
+- For `deapi-mcp`: `redirect_uri` must use `http` or `https`, except Cursor's documented callback
   `cursor://anysphere.cursor-mcp/oauth/callback`, accepted as that exact string. `javascript:`,
-  `data:` and every other scheme are refused without a redirect
+  `data:` and every other scheme are refused without a redirect. Self-registered clients follow
+  the rules in [Public Clients](#public-clients-and-the-sign-in-screen)
 - `/token` requires the same `redirect_uri` as `/authorize`, character for character
 - PKCE is mandatory and S256 only: `code_challenge_method=S256` and a 43-character base64url
   `code_challenge`; `plain` is refused
@@ -404,10 +409,12 @@ the client opens the sign-in screen again.
 - JWT signing key changed (server restarted without persistent key)
 - Solution: Request a new token from `/token` endpoint
 
-### "Invalid client_id"
+### `unauthorized_client` / "Invalid client_id"
 
-- Using wrong client_id (must be `deapi-mcp`)
-- Check Claude Desktop connector configuration
+- The `client_id` is neither `deapi-mcp`, a registration this server issued (`POST /register`),
+  nor a client ID metadata document URL it can read
+- Check the connector's Advanced settings: leave the client fields empty for the sign-in
+  window, or use `deapi-mcp`
 
 ### "client_secret appears invalid"
 
@@ -422,7 +429,8 @@ the client opens the sign-in screen again.
 ### `401 invalid_token` with a plain Bearer key
 
 - deAPI refused the key at connect (see [API key check](#api-key-check))
-- A key fixed or re-enabled on the deAPI side is accepted again within 60 seconds
+- A key fixed or re-enabled on the deAPI side is accepted again within 60 seconds, or within
+  10 minutes when deAPI refused it on a real call
 
 ### Server logs don't show OAuth endpoints
 
@@ -430,7 +438,7 @@ the client opens the sign-in screen again.
   ```
   MCP endpoint: http://0.0.0.0:8000/mcp
   OAuth server: http://0.0.0.0:8000/.well-known/oauth-authorization-server
-  Authentication: OAuth 2.0 (Authorization Code + PKCE) and Bearer tokens
+  Authentication: OAuth 2.0 (Authorization Code + PKCE), Bearer tokens and X-API-Key
   ```
 
 ## Support

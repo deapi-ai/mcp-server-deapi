@@ -54,7 +54,7 @@ KEY_REFUSED_HINT = (
 def _error_message(body: Dict[str, Any], fallback: str) -> str:
     """The most specific reason an error body gives.
 
-    Laravel's own 422 summary only repeats the first field error ("... (and 1
+    The API's own 422 summary only repeats the first field error ("... (and 1
     more error)"), and some endpoints answer "The given data was invalid." or a
     bare `{"error": ...}`, leaving the actual cause in `errors`. The caller can
     only fix what it is told, so every field message is included.
@@ -380,10 +380,9 @@ class DeapiClient:
         """Get list of available models, following pagination to the last page.
 
         The endpoint is paginated and defaults to 25 items per page, while the API
-        caps `limit` at 50 server-side (`min($request->input('limit', 25), 50)`).
-        Requesting a large limit is therefore not sufficient on its own — once the
-        catalogue exceeds the cap, a single request silently truncates again. The
-        page loop is what actually makes this correct.
+        caps `limit` at 50. Requesting a large limit is therefore not sufficient on
+        its own — once the catalogue exceeds the cap, a single request silently
+        truncates again. The page loop is what actually makes this correct.
 
         Returns:
             ModelsResponse whose `data` holds every model across all pages, and

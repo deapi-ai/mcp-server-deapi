@@ -30,8 +30,9 @@ def lang(slug, *voices):
     return LanguageInfo(name=slug, slug=slug, voices=[VoiceInfo(name=v, slug=v) for v in voices])
 
 
-WHISPER = card(
-    "WhisperLargeV3",
+# An invented, less capable transcription model: segment-only, plain text, no diarize.
+PLAIN_TRANSCRIBER = card(
+    "ExampleTranscriber",
     ["audio_file2text"],
     limits={"timestamp_levels": ["segment"]},
     features={"supports_timestamps": True, "supports_diarization": False},
@@ -58,7 +59,7 @@ QWEN_BASE = card(
     languages=[lang("English")],
 )
 ACESTEP = card(
-    "AceStep_1_5_Turbo",
+    "AceStep_1_5_XL_Turbo_INT8",
     ["txt2music"],
     limits={"min_steps": 8, "max_steps": 8, "min_guidance": 1, "max_guidance": 1},
     defaults={"format": "mp3"},
@@ -107,7 +108,7 @@ B64_IMAGE = "data:image/png;base64,AAAA"
 
 
 # =============================================================================
-# Transcription: the two Whisper response shapes
+# Transcription: the two response shapes (JSON document, plain text)
 # =============================================================================
 
 
@@ -134,12 +135,14 @@ class TestTranscriptShapes:
         assert out["result_url"] == "https://r/t.json"
 
     async def test_plain_text_is_left_alone(self):
-        """WhisperLargeV3 writes timestamps into the text itself."""
+        """A plain-text model writes timestamps into the text itself."""
         from deapi_mcp.tools.audio import audio_transcription
 
         text = "[0:00 - 0:05] Hello world"
-        with tool_env("audio", WHISPER, result=ToolResult(success=True, result=text)):
-            out = await audio_transcription(audio=B64_AUDIO, include_ts=True)
+        with tool_env("audio", PLAIN_TRANSCRIBER, result=ToolResult(success=True, result=text)):
+            out = await audio_transcription(
+                audio=B64_AUDIO, include_ts=True, model=PLAIN_TRANSCRIBER.slug
+            )
 
         assert out["result"] == text
         assert "segments" not in out
@@ -178,11 +181,11 @@ class TestTranscriptShapes:
         assert out["success"] is False
         client.calculate_price.assert_not_called()
 
-    def test_enrichment_tells_the_two_whispers_apart(self):
+    def test_enrichment_tells_transcription_models_apart(self):
         ct2 = _format_model_info(WHISPER_CT2)
-        v3 = _format_model_info(WHISPER)
+        plain = _format_model_info(PLAIN_TRANSCRIBER)
         assert "diarize" in ct2 and "output=json" in ct2
-        assert "diarize" not in v3 and "output=" not in v3
+        assert "diarize" not in plain and "output=" not in plain
 
 
 # =============================================================================
@@ -192,7 +195,7 @@ class TestTranscriptShapes:
 
 class TestSpeech:
     async def test_voice_follows_the_language(self):
-        """Text2AudioRequest checks the voice against that language's own list."""
+        """The speech endpoint checks the voice against that language's own list."""
         from deapi_mcp.tools.audio import text_to_audio
 
         with tool_env("audio", KOKORO) as client:
@@ -265,7 +268,7 @@ class TestSpeech:
 
 class TestVideoUpscale:
     async def test_ranged_model_gets_its_smallest_scale(self):
-        """VideoUpscaleRequest: a model with min/max_scale requires `scale`."""
+        """Video upscale: a model with min/max_scale requires `scale`."""
         from deapi_mcp.tools.video import video_upscale
 
         with tool_env("video", FLASHVSR) as client:
@@ -334,7 +337,7 @@ class TestVideoGeneration:
 
 class TestImages:
     async def test_edit_loras_are_bracketed_form_fields(self):
-        """Image2ImageRequest validates loras as an array; a JSON string is a 422."""
+        """The image edit endpoint validates loras as an array; a JSON string is a 422."""
         from deapi_mcp.tools.image import image_to_image
 
         with tool_env("image") as client:
@@ -363,7 +366,7 @@ class TestImages:
         from deapi_mcp.tools.image import image_to_text
 
         with tool_env("image") as client:
-            await image_to_text(image=B64_IMAGE, model="Nanonets_Ocr_S_F16")
+            await image_to_text(image=B64_IMAGE, model="LightOnOcr_3_4B_Q8")
 
         assert client.submit_job.call_args.kwargs["data"]["return_result_in_response"] == "1"
 

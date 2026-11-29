@@ -314,11 +314,10 @@ def prepare_audio_upload(
 def form_bool(value: bool) -> str:
     r"""Render a boolean for a multipart/form-data field.
 
-    A form field is always a string, and Laravel's built-in ``boolean`` rule
-    accepts only ``true/false/0/1`` and the strings ``"0"``/``"1"`` — so
-    ``"true"`` fails it with a 422 (``enhance_prompt`` on the image endpoints).
-    The API's own ``App\Rules\Boolean`` is laxer but also takes ``"1"``/``"0"``,
-    which makes this the one spelling every rule accepts.
+    A form field is always a string, and the API's form validation accepts only
+    ``"0"``/``"1"`` for most boolean fields — so ``"true"`` fails it with a 422
+    (``enhance_prompt`` on the image endpoints). Some fields are laxer but also
+    take ``"1"``/``"0"``, which makes this the one spelling every field accepts.
     """
     return "1" if value else "0"
 

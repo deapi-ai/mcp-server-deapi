@@ -9,7 +9,7 @@ Production-ready Model Context Protocol (MCP) server for the [deAPI](https://dea
 
 ## Features
 
-- **Complete API Coverage**: 39 deAPI tools exposed via MCP, covering every v2 client endpoint
+- **Complete API Coverage**: 48 deAPI tools exposed via MCP, covering every v2 client endpoint
 - **Smart Adaptive Polling**: Automatically polls async jobs with optimized intervals based on job type
 - **OAuth 2.0 Authentication**: Secure token exchange via OAuth Authorization Code flow with PKCE
 - **Error Recovery**: Automatic retry logic with exponential backoff
@@ -88,7 +88,7 @@ Every generation tool accepts `webhook_url` (HTTPS) and an optional `webhook_sec
 
 ### Model-driven defaults
 
-Generation parameters such as `width`, `height`, `steps`, `frames` and `fps` default to the selected model's own values when left unset — each model has different limits, so there is no fixed default that works everywhere. The `get_available_models` output and every tool description list each model's accepted ranges. Set `enhance_prompt: true` on `text_to_image`/`image_to_image` to let deAPI rewrite the prompt; the result then includes `prompt_boost` with the prompt actually used.
+Generation parameters such as `width`, `height`, `steps`, `frames` and `fps` default to the selected model's own values when left unset — each model has different limits, so there is no fixed default that works everywhere. The `get_available_models` output and every tool description list each model's accepted ranges. Set `enhance_prompt: true` on `text_to_image`, `image_to_image`, `text_to_video` or `image_to_video` to let deAPI rewrite the prompt; the result then includes `prompt_boost` with the prompt actually used.
 
 ## Installation
 
@@ -180,24 +180,18 @@ See the [Remote Deployment](#remote-deployment) section for production deploymen
 
 ### Connecting from Claude Desktop / Claude.ai
 
-#### Option 1: Add Connector (Recommended)
+#### Option 1: Add Connector with the sign-in window (Recommended)
 
 Both Claude Desktop and Claude.ai support MCP connectors with built-in OAuth authentication.
 
-1. Get your deAPI token from [app.deapi.ai/settings/api-keys](https://app.deapi.ai/settings/api-keys)
+1. Get your deAPI API key from [app.deapi.ai/settings/api-keys](https://app.deapi.ai/settings/api-keys)
 2. In Claude Desktop or Claude.ai, go to **Customize → Connectors → Add custom connector**
-3. Fill in the connector details:
+3. Name it `deAPI` and enter the endpoint `https://your-server-domain/mcp`
+4. Click **Add**, then **Connect**: a deAPI sign-in window opens. Paste your API key and choose
+   **Allow access**. Claude then discovers all tools.
 
-```
-Name:              deAPI
-Remote MCP server: https://your-server-domain:8000/mcp
-
-▼ Advanced settings
-OAuth Client ID:     deapi-mcp
-OAuth Client Secret: YOUR_DEAPI_TOKEN
-```
-
-4. Click **Add** — Claude will automatically authenticate via OAuth and discover all tools.
+Without the window: under **Advanced settings** choose **Use your own OAuth client**, with
+Client ID `deapi-mcp` and your API key as Client Secret.
 
 For details on the OAuth flow, see [AUTH.md](https://github.com/deapi-ai/mcp-server-deapi/blob/main/AUTH.md).
 
@@ -290,7 +284,7 @@ Polling uses exponential backoff with a configurable multiplier (default: 1.5x,
 
 ### Error Handling
 
-- **HTTP Errors**: Reads are retried (3 attempts) with exponential backoff; a job submission is retried only when it provably was not processed (rate limited, or the connection never opened), so a job is never submitted twice
+- **HTTP Errors**: Reads are retried up to 3 times (`DEAPI_MAX_RETRIES`) with exponential backoff; a job submission is retried only when it provably was not processed (rate limited, or the connection never opened), so a job is never submitted twice
 - **Long jobs**: one tool call waits at most `DEAPI_TOOL_MAX_WAIT` (45 s, below the 60 s call timeout many MCP clients use). A job still running then returns `success: true, done: false` with its `job_id`, and `check_job_status(job_id, wait_seconds=...)` resumes the wait
 - **Job Failures**: Reported with the API's reason, error code, and whether the job is retryable / was refunded
 - **API Errors**: Properly formatted error responses
@@ -378,10 +372,18 @@ mcp-server-deapi/
 │   ├── polling_manager.py     # Smart adaptive polling logic
 │   ├── schemas.py             # Pydantic models
 │   ├── config.py              # Configuration management
-│   ├── auth.py                # Authentication middleware
-│   ├── fastmcp_auth.py        # FastMCP OAuth provider
+│   ├── auth.py                # current_deapi_token ContextVar
+│   ├── fastmcp_auth.py        # FastMCP OAuth provider, X-API-Key middleware
+│   ├── key_verifier.py        # One-time API key check against deAPI
 │   ├── oauth_endpoints.py     # OAuth 2.0 endpoints
+│   ├── oauth_clients.py       # Public clients: DCR and Client ID Metadata Documents
+│   ├── consent.py             # Sign-in screen at /authorize
 │   ├── auth_code_store.py     # OAuth authorization codes (Redis or in-memory)
+│   ├── middleware.py          # Per-account model cache, enriched tool descriptions
+│   ├── landing.py             # Setup page at /
+│   ├── icons.py               # deAPI icon served to clients
+│   ├── client_icons.py        # Client pictures on the sign-in screen
+│   ├── utils.py               # Shared helpers (form_bool, ...)
 │   ├── observability.py       # Per-call outcome, injectable metrics sinks
 │   ├── webhooks.py            # Internal completion-webhook receiver
 │   └── tools/                 # Tool implementations
@@ -506,16 +508,9 @@ docker run -d -p 8000:8000 --name mcp-server-deapi   -e DEAPI_JWT_SECRET_KEY="<a
 docker compose up -d
 ```
 
-3. **Configure Claude Desktop to connect:**
-```json
-{
-  "mcpServers": {
-    "deapi": {
-      "url": "http://your-server-ip:8000/mcp"
-    }
-  }
-}
-```
+3. **Connect a client**: add `https://your-server-domain/mcp` as a custom connector (see
+   [Connecting from Claude Desktop / Claude.ai](#connecting-from-claude-desktop--claudeai)).
+   Claude needs an HTTPS URL it can reach, so put the server behind a TLS proxy first.
 
 ### Manual Remote Deployment
 
@@ -560,7 +555,6 @@ server {
 
 - **Railway.app**: Push to GitHub, connect repository, deploy automatically
 - **Fly.io**: `fly launch && fly deploy`
-- **Heroku**: `heroku create && git push heroku main`
 - **DigitalOcean**: Use App Platform or Droplets with Docker
 - **AWS/GCP/Azure**: Deploy with container services (ECS, Cloud Run, Container Instances)
 

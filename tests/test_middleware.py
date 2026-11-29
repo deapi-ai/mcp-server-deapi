@@ -253,7 +253,7 @@ class TestBuildEnrichmentBlock:
 
 
 class TestTestModelOrdering:
-    """DEV-2075: the catalogue interleaves partner test models with ours and
+    """The catalogue interleaves partner test models with ours and
     the enrichment used to keep that order, so gpt-image-* headed the
     text_to_image list with nothing to say they were experimental."""
 
@@ -743,7 +743,7 @@ class TestCacheAccessors:
     async def test_fetch_populates_models_by_slug(self):
         model_data = [
             make_model("Flux1schnell", ["txt2img"], info={"defaults": {"steps": 4}}),
-            make_model("WhisperLargeV3", ["audio_file2text"]),
+            make_model("WhisperLargeV3Ct2", ["audio_file2text"]),
         ]
         mock_response = ModelsResponse(data=model_data)
         mock_client = AsyncMock()
@@ -756,7 +756,7 @@ class TestCacheAccessors:
             await _fetch_and_index_models()
 
         assert "Flux1schnell" in _cache.models_by_slug
-        assert "WhisperLargeV3" in _cache.models_by_slug
+        assert "WhisperLargeV3Ct2" in _cache.models_by_slug
         assert _cache.models_by_slug["Flux1schnell"].slug == "Flux1schnell"
 
 

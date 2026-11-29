@@ -2,7 +2,7 @@
 
 An agent that cannot find the example on the "Available models" list ignores
 it and takes the first familiar name — which is how partner test models ended
-up as the default choice (DEV-2075). Slugs live in two places a catalogue
+up as the default choice. Slugs live in two places a catalogue
 change can silently break: the ``model`` parameter's description and its
 default value.
 

@@ -1,9 +1,8 @@
 """MiniMax-H3 reference inputs on image_to_video, and the video description tools.
 
-Contract source: the deAPI API's image-to-video reference-input rules,
-`CalculateImage2VideoPriceRequest`, `VideoDescriptionRequest` and
-`CalculateVideoDescriptionPriceRequest`. The model cards below are trimmed copies
-of what GET /api/v2/models served on 2026-10-22.
+Contract source: the deAPI API's validation rules for image-to-video reference
+inputs and for video description, and their price endpoints. The model cards below
+are trimmed copies of what GET /api/v2/models served on 2026-10-22.
 """
 
 import base64

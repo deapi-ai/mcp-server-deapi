@@ -1,4 +1,4 @@
-"""Tests for DEV-2019: caller-supplied webhooks on generation tools.
+"""Tests for caller-supplied webhooks on generation tools.
 
 The API accepts webhook_url / webhook_secret on every generation endpoint and
 MCP exposed neither. These belong to the caller: the tool still polls and
@@ -20,7 +20,7 @@ SECRET = "x" * 32
 
 
 class TestWebhookPayloadFields:
-    """Mirror of BaseClientRequest::webhookRules()."""
+    """Mirror of the API's webhook field rules."""
 
     def test_nothing_given_adds_nothing(self):
         assert webhook_payload_fields(None, None) == {}
@@ -125,7 +125,7 @@ class TestEveryGenerationToolForwardsWebhooks:
         assert params["webhook_secret"].default is None
 
     def test_price_tools_do_not_accept_webhooks(self):
-        """Price endpoints don't merge webhookRules(); exposing them there would mislead."""
+        """Price endpoints don't accept webhook fields; exposing them there would mislead."""
         import deapi_mcp.tools.image as image
 
         assert "webhook_url" not in inspect.signature(image.text_to_image_price).parameters
@@ -210,7 +210,7 @@ class TestEveryGenerationToolForwardsWebhooks:
             result = await text_to_image(prompt="p", model="m", webhook_secret=SECRET)
 
         assert result["success"] is False
-        # QA: it read "Unexpected error: ..." — a rule the API enforces is not unexpected.
+        # Regression: it read "Unexpected error: ..." — a rule the API enforces is not unexpected.
         assert result["error"] == "API error: webhook_secret requires webhook_url"
         real._request.assert_not_awaited()
 

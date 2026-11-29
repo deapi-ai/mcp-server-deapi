@@ -309,7 +309,7 @@ class TestFetchVideoFromUrl:
 
 
 class TestNoAttachmentPromise:
-    """DEV-2075 bug 2: an attachment in the chat client never reaches a tool
+    """An attachment in the chat client never reaches a tool
     argument, so no description may claim it does, and the sync parsers must
     not answer a URL with "not yet supported" when the async path handles it."""
 

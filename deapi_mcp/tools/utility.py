@@ -196,7 +196,7 @@ async def check_job_status(
 
     except DeapiAPIError as e:
         if e.status_code == 404:
-            # The API's own message names the Laravel model class; say what
+            # The API's own message names an internal model class; say what
             # the caller can act on instead.
             return {"success": False, "job_id": job_id, "error": f"Job {job_id} not found"}
         return {"success": False, "job_id": job_id, "error": f"API error: {str(e)}"}

@@ -228,8 +228,8 @@ class ModelInfo(BaseModel):
 class PaginationMeta(BaseModel):
     """Pagination metadata returned alongside paginated collections.
 
-    The API's OpenAPI annotation documents only `data`, but Laravel's paginated
-    resource collections always emit this block at runtime.
+    The API's OpenAPI annotation documents only `data`, but the API's paginated
+    collections always emit this block at runtime.
     """
 
     total: Optional[int] = Field(None, description="Total number of items across all pages")
