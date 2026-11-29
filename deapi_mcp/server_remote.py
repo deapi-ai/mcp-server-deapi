@@ -73,6 +73,7 @@ from .tools.video import (
     video_upscale,
     video_upscale_price,
 )
+from .tools.web import web_contents, web_contents_price, web_search, web_search_price
 from .webhooks import JobRegistry, get_job_registry, set_job_registry
 
 # Initialize FastMCP server WITHOUT auth (will be added later)
@@ -130,6 +131,11 @@ def register_core_tools(server: FastMCP) -> None:
     server.tool()(video_description_price)
     server.tool()(video_upscale)
     server.tool()(video_upscale_price)
+    # Web search and page contents
+    server.tool()(web_search)
+    server.tool()(web_search_price)
+    server.tool()(web_contents)
+    server.tool()(web_contents_price)
     # Embedding
     server.tool()(text_to_embedding)
     server.tool()(text_to_embedding_price)

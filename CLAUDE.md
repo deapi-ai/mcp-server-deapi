@@ -65,6 +65,7 @@ Tools are organized by category:
 - `audio.py` - Audio transcription (async and sync), TTS, and music generation (14 tools)
 - `image.py` - Image generation, OCR, background removal, upscaling (10 tools)
 - `video.py` - Video generation, image-to-video, audio-to-video, description, upscale (10 tools)
+- `web.py` - Web search and page contents, synchronous (4 tools)
 - `embedding.py` - Text embeddings (2 tools)
 - `utility.py` - Balance, models, job status (3 tools)
 - `account.py` - Account, usage, payments and API keys (9 tools). The three that create, change and delete keys act only with `DEAPI_KEY_MANAGEMENT_TOOLS=true` (then annotated destructive); off, they return the dashboard link and change nothing

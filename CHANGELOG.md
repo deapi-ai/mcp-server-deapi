@@ -16,7 +16,15 @@ releases are git tags `vX.Y.Z`.
   states the current limit, and a pointer to `audio_transcription`. Synchronous transcription is in limited
   availability; accounts without access get a 404 or a 422 on `model`, which the tools report
   as not available for the account.
-  The tool count is 50 (README, `server.json`).
+- `web_search`, `web_search_price`, `web_contents` and `web_contents_price`: search the live web
+  (`POST /api/v2/web/search`) and read known pages (`POST /api/v2/web/contents`), with each
+  page's text, the passages relevant to a question or a summary in the same call. Both are
+  synchronous, and their price endpoints are free. A page that cannot be read comes back with
+  its `status` and, when the API gives one, a `reason` such as `fetch_failed`; such pages are
+  also listed under `not_read` and are not charged. Web search is in limited availability;
+  accounts without access get a 404, which the tools report as not available for the account.
+  Limits and prices are the API's: the tools neither check nor quote them.
+- The tool count is 54 (README, `server.json`).
 
 ### Fixed
 - Audio given as a data URI of type `audio/mp4`, `audio/x-m4a`, `audio/x-wav`, `video/webm` or

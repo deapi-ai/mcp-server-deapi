@@ -9,7 +9,7 @@ Production-ready Model Context Protocol (MCP) server for the [deAPI](https://dea
 
 ## Features
 
-- **Complete API Coverage**: 50 deAPI tools exposed via MCP, covering every v2 client endpoint
+- **Complete API Coverage**: 54 deAPI tools exposed via MCP, covering every v2 client endpoint
 - **Smart Adaptive Polling**: Automatically polls async jobs with optimized intervals based on job type
 - **OAuth 2.0 Authentication**: Secure token exchange via OAuth Authorization Code flow with PKCE
 - **Error Recovery**: Automatic retry logic with exponential backoff
@@ -60,6 +60,15 @@ Production-ready Model Context Protocol (MCP) server for the [deAPI](https://dea
 - `audio_to_video_price` - Calculate audio-to-video cost
 - `video_description_price` - Calculate video description cost
 - `video_upscale_price` - Calculate video upscaling cost
+
+### Web Tools
+Web search is in limited availability; accounts without access get a 404, which the tools
+report as not available for the account. Both calls are synchronous: the results are in the
+response.
+- `web_search` - Search the live web for sources you do not have yet: ranked links, titles and dates, optionally with each page's text, the passages relevant to the query, or a summary
+- `web_search_price` - Quote a web search (free); worth it before many results or summaries
+- `web_contents` - Read pages whose URLs you already have: their text, excerpts or a summary. Pages that cannot be read come back with their `status` (and a `reason` such as `fetch_failed` when the API gives one), are listed under `not_read` and are not charged
+- `web_contents_price` - Quote reading those pages (free)
 
 ### Embedding Tools
 - `text_to_embedding` - Generate text embeddings for semantic search
@@ -270,6 +279,7 @@ Use audio_transcription with:
   - `audio.py` - Audio transcription, TTS & music generation tools
   - `image.py` - Image generation, transformation, OCR, background removal & upscaling
   - `video.py` - Video generation, image/audio-to-video, description & upscale tools
+  - `web.py` - Web search and page contents tools
   - `embedding.py` - Text embedding tools
   - `prompt.py` - Prompt booster tools
   - `utility.py` - Balance, models, status tools

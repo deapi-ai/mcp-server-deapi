@@ -22,10 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from deapi_mcp.tools import audio, embedding, image, prompt, utility, video
+from deapi_mcp.tools import audio, embedding, image, prompt, utility, video, web
 
 SNAPSHOT = Path(__file__).parent / "fixtures" / "catalogue_slugs.json"
-TOOL_MODULES = (audio, embedding, image, prompt, utility, video)
+TOOL_MODULES = (audio, embedding, image, prompt, utility, video, web)
 # Slugs are quoted in the descriptions: (e.g., 'Flux1schnell', 'ZImageTurbo_INT8')
 QUOTED = re.compile(r"'([A-Za-z0-9][A-Za-z0-9_.\-]*)'")
 # Defaults of endpoints in limited availability (synchronous transcription): the model
