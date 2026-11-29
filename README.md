@@ -22,8 +22,8 @@ Production-ready Model Context Protocol (MCP) server for the [deAPI](https://dea
 ### Audio Tools
 - `audio_transcription` - Transcribe audio files to text using Whisper models
 - `audio_transcription_price` - Calculate transcription cost
-- `audio_transcription_sync` - Fast transcription for short audio only (up to 60 s and 16 MiB per file): the text comes back in the same response, with no job to wait for. For voice notes, commands, short clips; for anything longer use the regular transcription, `audio_transcription`. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`
-- `audio_transcription_sync_price` - Calculate fast transcription cost (short audio, up to 60 s; per second of audio)
+- `audio_transcription_sync` - Fast transcription for short audio clips (currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai)): the text comes back in the same response, with no job to wait for. For voice notes, commands, short clips; for anything longer use the regular transcription, `audio_transcription`. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`
+- `audio_transcription_sync_price` - Calculate fast transcription cost (per second of audio)
 - `text_to_audio` - Convert text to natural speech (TTS)
 - `text_to_audio_price` - Calculate TTS cost
 - `text_to_music` - Generate music from text description and lyrics
@@ -249,10 +249,11 @@ Use audio_transcription with:
 - include_ts: true
 ```
 
-   Fast transcription for short audio only (up to 60 s and 16 MiB per file): use
-   `audio_transcription_sync` with the same `audio`, and the transcript comes back in the
-   response, with no job to wait for. For voice notes, commands, short clips; for anything
-   longer use the regular transcription, `audio_transcription`.
+   For a short clip, fast transcription (currently up to 60 s; see the
+   [deAPI docs](https://docs.deapi.ai)): use `audio_transcription_sync` with the same `audio`,
+   and the transcript comes back in the response, with no job to wait for. For voice notes,
+   commands, short clips; for anything longer use the regular transcription,
+   `audio_transcription`.
 
 **Note**: When calling tools via Claude Desktop or MCP SDK, authentication is handled automatically through the server connection (OAuth or HTTP headers). See [AUTH.md](https://github.com/deapi-ai/mcp-server-deapi/blob/main/AUTH.md) for detailed OAuth setup.
 

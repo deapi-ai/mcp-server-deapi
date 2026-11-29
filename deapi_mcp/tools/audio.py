@@ -286,15 +286,17 @@ async def audio_transcription_price(
         return {"success": False, "error": f"Unexpected error: {str(e)}"}
 
 
-# Synchronous transcription: fast transcription for short audio only. One request, the
-# transcript in the response, no job. Longer or larger audio goes to audio_transcription.
+# Synchronous transcription: fast transcription for short audio clips. One request, the
+# transcript in the response, no job. Its limits are the API's and may change, so none is
+# checked or quoted here: a clip over them is a 422 that states the current limit.
 DEFAULT_SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
-SYNC_TRANSCRIPTION_MAX_SECONDS = 60
-SYNC_TRANSCRIPTION_MAX_BYTES = 16 * 1024 * 1024
-SYNC_LIMIT = f"short audio only, up to {SYNC_TRANSCRIPTION_MAX_SECONDS} s and 16 MiB per file"
 SYNC_AVAILABILITY_NOTE = (
     "Synchronous transcription is in limited availability; accounts without access get a "
     "404 or a 422 on `model`."
+)
+USE_REGULAR_TRANSCRIPTION = (
+    "Fast transcription is for short audio clips; for longer audio use audio_transcription "
+    "(regular transcription) with the same audio."
 )
 _SYNC_MODEL_HELP = (
     "Synchronous transcription model. Default FluidSpeechPro; detects the language itself"
@@ -303,22 +305,12 @@ _SYNC_TS_LEVEL_HELP = (
     "Timestamp granularity: 'segment' or 'word'; implies include_ts. Words keep their "
     "punctuation"
 )
-# The API's 422 for a clip over the limit reads "The audio is 66.0 s long; synchronous
-# transcription takes up to 60 s. ..." under `source_file`; a file over the size cap is a
-# 422 there too ("... must not be greater than ... kilobytes").
-_TOO_LONG = re.compile(r"\d+(?:\.\d+)?\s*s long|takes up to|too long", re.IGNORECASE)
-_TOO_LARGE = re.compile(r"greater than|too large|kilobytes", re.IGNORECASE)
-
-
-def _use_async(
-    reason: str,
-    alternative: str = "audio_transcription (regular transcription) with the same audio",
-) -> str:
-    """A refusal that sends the caller to the regular (async) transcription."""
-    return (
-        f"{reason} Fast transcription takes {SYNC_LIMIT}. "
-        f"For longer or larger audio use {alternative}."
-    )
+# A clip over the API's limits is a 422 under `source_file` saying how long it is and what
+# the endpoint takes ("The audio is ... s long; synchronous transcription takes up to ...")
+# or that the file is over the size cap ("... must not be greater than ... kilobytes").
+_OVER_LIMIT = re.compile(
+    r"s long|takes up to|too long|greater than|too large|kilobytes", re.IGNORECASE
+)
 
 
 def _field_errors(e: DeapiAPIError, field: str) -> list[str]:
@@ -336,8 +328,9 @@ def _sync_transcription_error(e: DeapiAPIError) -> dict[str, Any]:
     """Explain the sync endpoint's refusals the caller can act on.
 
     A 404, or a 422 on `model`, means this account has no access to synchronous
-    transcription; a 422 on `source_file` saying the clip is too long or too large
-    means the async tool is the way. Anything else is reported as the API worded it.
+    transcription. A 422 on `source_file` saying the clip is too long or too large
+    is passed through as the API worded it (it states the current limit), with a
+    pointer to the async tool. Anything else is reported as the API worded it.
     """
     if e.status_code == 404 or (e.status_code == 422 and _field_errors(e, "model")):
         return {
@@ -347,11 +340,8 @@ def _sync_transcription_error(e: DeapiAPIError) -> dict[str, Any]:
                 f"{SYNC_AVAILABILITY_NOTE} Use audio_transcription instead. (API: {e})"
             ),
         }
-    file_errors = _field_errors(e, "source_file") if e.status_code == 422 else []
-    if any(_TOO_LONG.search(m) for m in file_errors):
-        return {"success": False, "error": _use_async(f"The audio is too long. (API: {e})")}
-    if any(_TOO_LARGE.search(m) for m in file_errors):
-        return {"success": False, "error": _use_async(f"The file is too large. (API: {e})")}
+    if e.status_code == 422 and any(_OVER_LIMIT.search(m) for m in _field_errors(e, "source_file")):
+        return {"success": False, "error": f"API error: {e} {USE_REGULAR_TRANSCRIPTION}"}
     return {"success": False, "error": f"API error: {str(e)}"}
 
 
@@ -360,8 +350,7 @@ async def audio_transcription_sync(
         str,
         Field(
             description=(
-                f"Audio file (base64 encoded or URL): {SYNC_LIMIT}. Longer audio: use "
-                "audio_transcription"
+                "Short audio clip (base64 encoded or URL). Longer audio: use audio_transcription"
             )
         ),
     ],
@@ -371,13 +360,14 @@ async def audio_transcription_sync(
     ] = None,
     model: Annotated[str, Field(description=_SYNC_MODEL_HELP)] = DEFAULT_SYNC_TRANSCRIPTION_MODEL,
 ) -> dict[str, Any]:
-    """Fast transcription for short audio only: up to 60 s and 16 MiB per file.
+    """Fast transcription for short audio clips; for longer audio use audio_transcription.
 
     Use it for voice notes, spoken commands and short clips whose text is needed
     right away: the transcript comes back in this response, with no job and no
-    polling. For anything longer or larger, or for diarization, a chosen `lang` or
-    a download URL, use audio_transcription (regular transcription). The language
-    is detected and returned.
+    polling. For longer audio, or for diarization, a chosen `lang` or a download
+    URL, use audio_transcription (regular transcription). The language is detected
+    and returned. A clip over the API's limits is refused with a message that
+    states them.
 
     Synchronous transcription is in limited availability; accounts without access
     get a 404 or a 422 on `model`, which this tool reports as not available for the
@@ -393,11 +383,6 @@ async def audio_transcription_sync(
         client = get_client()
         async with client:
             field_name, file_tuple = await prepare_audio_upload_async(audio, "source_file")
-            size = file_tuple[1].getbuffer().nbytes
-            if size > SYNC_TRANSCRIPTION_MAX_BYTES:
-                return input_error_response(
-                    _use_async(f"The file is {size / (1024 * 1024):.2f} MiB.")
-                )
 
             form_data: dict[str, Any] = {"model": model, "include_ts": form_bool(include_ts)}
             if ts_level:
@@ -438,21 +423,15 @@ async def audio_transcription_sync(
 async def audio_transcription_sync_price(
     duration_seconds: Annotated[
         float,
-        Field(
-            gt=0,
-            description=(
-                "Length of the audio in seconds, which the price follows. The sync tool takes "
-                f"clips of up to {SYNC_TRANSCRIPTION_MAX_SECONDS} s"
-            ),
-        ),
+        Field(gt=0, description="Length of the audio in seconds, which the price follows"),
     ],
     model: Annotated[str, Field(description=_SYNC_MODEL_HELP)] = DEFAULT_SYNC_TRANSCRIPTION_MODEL,
 ) -> dict[str, Any]:
-    """Price of fast transcription for short audio only: up to 60 s per file.
+    """Price of fast transcription for short audio clips (audio_transcription_sync).
 
-    Quotes audio_transcription_sync, billed per second of audio. Quoting is free.
-    For longer audio quote audio_transcription_price. Synchronous transcription is in
-    limited availability; accounts without access get a 404 or a 422 on `model`.
+    Billed per second of audio. Quoting is free. For longer audio quote
+    audio_transcription_price. Synchronous transcription is in limited
+    availability; accounts without access get a 404 or a 422 on `model`.
 
     Returns:
         dict: Contains 'success' and 'price' information
@@ -460,13 +439,6 @@ async def audio_transcription_sync_price(
     try:
         client = get_client()
         async with client:
-            if duration_seconds > SYNC_TRANSCRIPTION_MAX_SECONDS:
-                return input_error_response(
-                    _use_async(
-                        f"The audio is {duration_seconds:g} s long.",
-                        alternative="audio_transcription and quote it with audio_transcription_price",
-                    )
-                )
             price_response = await client.calculate_price(
                 endpoint="audio/transcriptions/sync/price",
                 data={"model": model, "duration_seconds": str(duration_seconds)},

@@ -7,14 +7,15 @@ releases are git tags `vX.Y.Z`.
 
 ### Added
 - `audio_transcription_sync` and `audio_transcription_sync_price`: fast transcription for short
-  audio only, up to 60 s and 16 MiB per file (`POST /api/v2/audio/transcriptions/sync`). For
-  voice notes, commands, short clips; for anything longer use the regular transcription,
-  `audio_transcription`. The transcript, the detected language, the billed duration and the
-  price come back in the response, with segment or word timestamps on request; there is no job
-  to poll. A file over 16 MiB, or a quote for more than 60 s, is refused before the request,
-  and a clip the API finds too long or too large is reported with the same pointer to
-  `audio_transcription`. Synchronous transcription is in limited availability; accounts without
-  access get a 404 or a 422 on `model`, which the tools report as not available for the account.
+  audio clips (`POST /api/v2/audio/transcriptions/sync`; currently up to 60 s, see the
+  [deAPI docs](https://docs.deapi.ai)). For voice notes, commands, short clips; for anything
+  longer use the regular transcription, `audio_transcription`. The transcript, the detected
+  language, the billed duration and the price come back in the response, with segment or word
+  timestamps on request; there is no job to poll. The limits are the API's and are not checked
+  or quoted by the tools: a clip the API finds too long or too large comes back with the API's
+  own message and a pointer to `audio_transcription`. Synchronous transcription is in limited
+  availability; accounts without access get a 404 or a 422 on `model`, which the tools report
+  as not available for the account.
   The tool count is 50 (README, `server.json`).
 
 ## 0.8.2
