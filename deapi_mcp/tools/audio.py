@@ -1,5 +1,6 @@
 """Audio processing tools for deAPI MCP server."""
 
+import re
 from typing import Annotated, Any, Literal, Optional
 
 from pydantic import Field
@@ -281,6 +282,174 @@ async def audio_transcription_price(
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
+    except Exception as e:
+        return {"success": False, "error": f"Unexpected error: {str(e)}"}
+
+
+# Synchronous transcription: one request, the transcript in the response, no job.
+DEFAULT_SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
+SYNC_TRANSCRIPTION_MAX_SECONDS = 60
+SYNC_AVAILABILITY_NOTE = (
+    "Synchronous transcription is in limited availability; accounts without access get a "
+    "404 or a 422 on `model`."
+)
+_SYNC_MODEL_HELP = (
+    "Synchronous transcription model. Default FluidSpeechPro; detects the language itself"
+)
+_SYNC_TS_LEVEL_HELP = (
+    "Timestamp granularity: 'segment' or 'word'; implies include_ts. Words keep their "
+    "punctuation"
+)
+# The API's 422 for a clip over the limit reads "The audio is 66.0 s long; synchronous
+# transcription takes up to 60 s. ..." under `source_file`.
+_TOO_LONG = re.compile(r"\d+(?:\.\d+)?\s*s long|takes up to|too long", re.IGNORECASE)
+
+
+def _field_errors(e: DeapiAPIError, field: str) -> list[str]:
+    """The API's validation messages for one field of a 422 body, if any."""
+    errors = (e.response or {}).get("errors")
+    if not isinstance(errors, dict):
+        return []
+    messages = errors.get(field)
+    if messages is None:
+        return []
+    return [str(m) for m in (messages if isinstance(messages, list) else [messages])]
+
+
+def _sync_transcription_error(e: DeapiAPIError) -> dict[str, Any]:
+    """Explain the sync endpoint's refusals the caller can act on.
+
+    A 404, or a 422 on `model`, means this account has no access to synchronous
+    transcription; a 422 on `source_file` saying the clip is too long means the
+    async tool is the way. Anything else is reported as the API worded it.
+    """
+    if e.status_code == 404 or (e.status_code == 422 and _field_errors(e, "model")):
+        return {
+            "success": False,
+            "error": (
+                "Synchronous transcription is not available for this account. "
+                f"{SYNC_AVAILABILITY_NOTE} Use audio_transcription instead. (API: {e})"
+            ),
+        }
+    if e.status_code == 422 and any(_TOO_LONG.search(m) for m in _field_errors(e, "source_file")):
+        return {
+            "success": False,
+            "error": (
+                f"The audio is longer than {SYNC_TRANSCRIPTION_MAX_SECONDS} s, the limit for "
+                "synchronous transcription. Use audio_transcription with the same audio "
+                f"instead. (API: {e})"
+            ),
+        }
+    return {"success": False, "error": f"API error: {str(e)}"}
+
+
+async def audio_transcription_sync(
+    audio: Annotated[
+        str,
+        Field(
+            description=(
+                f"Audio file (base64 encoded or URL), at most {SYNC_TRANSCRIPTION_MAX_SECONDS} s "
+                "and 16 MiB"
+            )
+        ),
+    ],
+    include_ts: Annotated[bool, Field(description="Include timestamps in transcription")] = False,
+    ts_level: Annotated[
+        Optional[Literal["segment", "word"]], Field(description=_SYNC_TS_LEVEL_HELP)
+    ] = None,
+    model: Annotated[str, Field(description=_SYNC_MODEL_HELP)] = DEFAULT_SYNC_TRANSCRIPTION_MODEL,
+) -> dict[str, Any]:
+    """Transcribe a short audio clip (up to 60 s) and get the text in this response.
+
+    Use it when the clip is at most 60 seconds and the text is needed right away
+    (voice notes, spoken commands): there is no job and no polling. For longer
+    audio, or for diarization, a chosen `lang` or a download URL, use
+    audio_transcription. The language is detected and returned.
+
+    Synchronous transcription is in limited availability; accounts without access
+    get a 404 or a 422 on `model`, which this tool reports as not available for the
+    account: use audio_transcription then.
+
+    Returns:
+        dict: Contains 'success', 'result' with the transcript text, 'request_id',
+              'language', 'duration' (seconds billed) and 'price' (USD charged). With
+              timestamps also 'ts_level' and 'segments' (start/end in seconds, text,
+              and 'words' at ts_level='word')
+    """
+    try:
+        client = get_client()
+        async with client:
+            field_name, file_tuple = await prepare_audio_upload_async(audio, "source_file")
+
+            form_data: dict[str, Any] = {"model": model, "include_ts": form_bool(include_ts)}
+            if ts_level:
+                # A level means nothing without timestamps; asking for one turns them on.
+                form_data["include_ts"] = form_bool(True)
+                form_data["ts_level"] = ts_level
+
+            response = await client.post_sync(
+                endpoint="audio/transcriptions/sync",
+                data=form_data,
+                files={field_name: file_tuple},
+            )
+
+            data = response.get("data") or {}
+            if not isinstance(data, dict) or not isinstance(data.get("transcription"), str):
+                return {
+                    "success": False,
+                    "error": "The API answered without a transcript.",
+                }
+            result: dict[str, Any] = {
+                "success": True,
+                "result": data["transcription"],
+                "request_id": data.get("request_id"),
+            }
+            for key in ("language", "duration", "price", "ts_level", "segments"):
+                if data.get(key) is not None:
+                    result[key] = data[key]
+            return result
+
+    except ValueError as e:
+        return {"success": False, "error": f"Invalid audio format: {str(e)}"}
+    except DeapiAPIError as e:
+        return _sync_transcription_error(e)
+    except Exception as e:
+        return {"success": False, "error": f"Unexpected error: {str(e)}"}
+
+
+async def audio_transcription_sync_price(
+    duration_seconds: Annotated[
+        float,
+        Field(
+            gt=0,
+            description=(
+                "Length of the audio in seconds, which the price follows. The sync tool takes "
+                f"clips of up to {SYNC_TRANSCRIPTION_MAX_SECONDS} s"
+            ),
+        ),
+    ],
+    model: Annotated[str, Field(description=_SYNC_MODEL_HELP)] = DEFAULT_SYNC_TRANSCRIPTION_MODEL,
+) -> dict[str, Any]:
+    """Calculate price for synchronous transcription (audio_transcription_sync).
+
+    Billed per second of audio. Quoting is free. Synchronous transcription is in
+    limited availability; accounts without access get a 404 or a 422 on `model`.
+
+    Returns:
+        dict: Contains 'success' and 'price' information
+    """
+    try:
+        client = get_client()
+        async with client:
+            price_response = await client.calculate_price(
+                endpoint="audio/transcriptions/sync/price",
+                data={"model": model, "duration_seconds": str(duration_seconds)},
+            )
+
+            return build_price_response(price_response)
+
+    except DeapiAPIError as e:
+        return _sync_transcription_error(e)
     except Exception as e:
         return {"success": False, "error": f"Unexpected error: {str(e)}"}
 

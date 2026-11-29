@@ -62,7 +62,7 @@ The primary server is `deapi_mcp/server_remote.py` — a Streamable HTTP MCP ser
 ### Tool Implementations (`deapi_mcp/tools/`)
 
 Tools are organized by category:
-- `audio.py` - Audio transcription, TTS, and music generation (12 tools)
+- `audio.py` - Audio transcription (async and sync), TTS, and music generation (14 tools)
 - `image.py` - Image generation, OCR, background removal, upscaling (10 tools)
 - `video.py` - Video generation, image-to-video, audio-to-video, description, upscale (10 tools)
 - `embedding.py` - Text embeddings (2 tools)

@@ -3,6 +3,17 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## Unreleased
+
+### Added
+- `audio_transcription_sync` and `audio_transcription_sync_price`: synchronous transcription of
+  a clip of up to 60 s (`POST /api/v2/audio/transcriptions/sync`). The transcript, the detected
+  language, the billed duration and the price come back in the response, with segment or word
+  timestamps on request; there is no job to poll. For longer audio the tools point to
+  `audio_transcription`. Synchronous transcription is in limited availability; accounts without
+  access get a 404 or a 422 on `model`, which the tools report as not available for the account.
+  The tool count is 50 (README, `server.json`).
+
 ## 0.8.2
 
 ### Changed

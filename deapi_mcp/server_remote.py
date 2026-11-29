@@ -33,6 +33,8 @@ from .tools.account import create_api_key
 from .tools.audio import (
     audio_transcription,
     audio_transcription_price,
+    audio_transcription_sync,
+    audio_transcription_sync_price,
     audio_url_transcription,
     audio_url_transcription_price,
     text_to_audio,
@@ -104,6 +106,8 @@ def register_core_tools(server: FastMCP) -> None:
     server.tool()(video_url_transcription)
     server.tool()(video_file_transcription_price)
     server.tool()(video_url_transcription_price)
+    server.tool()(audio_transcription_sync)
+    server.tool()(audio_transcription_sync_price)
     # Image
     server.tool()(text_to_image)
     server.tool()(image_to_image)
