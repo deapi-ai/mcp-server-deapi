@@ -3,9 +3,15 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
-## Unreleased
+## 0.8.2
 
 ### Changed
+- `server.json` no longer declares an `Authorization` header: the remote is the URL alone
+  (`https://mcp.deapi.ai/mcp?source=mcp-registry`). With the header required, goose asked for
+  a key and never offered the sign-in window, and VS Code prompted for a key before falling
+  back to OAuth. Clients that import the MCP Registry now sign in with OAuth, as they discover
+  it from the server. An API key still works when set by hand (`Authorization: Bearer` or
+  `X-API-Key`; see the README).
 - The `ts_level` and `diarize` help no longer names `WhisperLargeV3`, which deAPI has
   retired: it says what a model must list in the model list instead. The default
   transcription model stays `WhisperLargeV3Ct2`. Tests follow the current models.
