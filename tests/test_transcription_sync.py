@@ -176,13 +176,18 @@ async def test_price_quotes_by_duration(api):
 
 TOO_LONG_MESSAGE = (
     "The audio is 66.0 s long; synchronous transcription takes up to 60 s. "
-    "Use the asynchronous endpoint for longer audio."
+    "Use /api/v2/audio/transcriptions for longer audio."
 )
 TOO_LARGE_MESSAGE = "The source file field must not be greater than 16384 kilobytes."
+BAD_TYPE_MESSAGE = "The source file field must be a file of type: audio/mpeg."
 
 
-@pytest.mark.parametrize("message", [TOO_LONG_MESSAGE, TOO_LARGE_MESSAGE], ids=["long", "large"])
-async def test_over_the_limit_passes_the_api_message_and_points_to_the_async_tool(api, message):
+@pytest.mark.parametrize(
+    "message",
+    [TOO_LONG_MESSAGE, TOO_LARGE_MESSAGE, BAD_TYPE_MESSAGE],
+    ids=["long", "large", "type"],
+)
+async def test_a_refused_file_passes_the_api_message_and_points_to_the_async_tool(api, message):
     api(422, {"message": message, "errors": {"source_file": [message]}})
 
     result = await audio_transcription_sync(audio=AUDIO)
@@ -191,39 +196,30 @@ async def test_over_the_limit_passes_the_api_message_and_points_to_the_async_too
     # The API states the current limit; the tool adds only the pointer, no number of its own.
     assert result["error"].startswith(f"API error: {message} ")
     hint = result["error"].removeprefix(f"API error: {message} ")
-    assert "use audio_transcription" in hint
+    assert "use audio_transcription (regular transcription)" in hint
     assert not re.search(r"\d", hint)
 
 
-async def test_no_limit_is_checked_on_this_side(api):
+async def test_the_field_is_matched_not_the_wording(api):
+    message = "Some new wording the API may use one day."
+    api(422, {"message": message, "errors": {"source_file": [message]}})
+
+    result = await audio_transcription_sync(audio=AUDIO)
+
+    assert "use audio_transcription" in result["error"]
+
+
+async def test_a_quote_over_the_limit_is_left_to_the_api(api):
     """Limits are the API's and may change: any length is sent and the API decides."""
-    recorder = api(
-        422, {"message": TOO_LONG_MESSAGE, "errors": {"source_file": [TOO_LONG_MESSAGE]}}
-    )
+    message = "The duration seconds field must not be greater than 60."
+    recorder = api(422, {"message": message, "errors": {"duration_seconds": [message]}})
 
     result = await audio_transcription_sync_price(duration_seconds=3600)
 
     assert len(recorder.requests) == 1
     assert recorder.form()["duration_seconds"] == "3600"
-    assert TOO_LONG_MESSAGE in result["error"]
-
-
-async def test_other_file_errors_are_passed_through(api):
-    api(
-        422,
-        {
-            "message": "The source file field must be a file of type: audio/mpeg.",
-            "errors": {
-                "source_file": ["The source file field must be a file of type: audio/mpeg."]
-            },
-        },
-    )
-
-    result = await audio_transcription_sync(audio=AUDIO)
-
-    assert result["success"] is False
-    assert result["error"].startswith("API error: ")
-    assert "audio_transcription" not in result["error"]
+    assert result["error"].startswith(f"API error: {message} ")
+    assert "use audio_transcription_price" in result["error"]
 
 
 @pytest.mark.parametrize(

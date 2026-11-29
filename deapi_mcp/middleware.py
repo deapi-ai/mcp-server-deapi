@@ -52,7 +52,8 @@ INFERENCE_TYPE_TO_TOOLS: Dict[str, List[str]] = {
     "audio2text": ["audio_url_transcription", "audio_url_transcription_price"],
     "video2text": ["video_url_transcription", "video_url_transcription_price"],
     "video_file2text": ["video_file_transcription", "video_file_transcription_price"],
-    # Synchronous transcription (limited availability)
+    # Synchronous transcription (limited availability). The model list does not show this
+    # type today; mapped so the sync tools list such a model if it ever does.
     "audio_sync2text": ["audio_transcription_sync", "audio_transcription_sync_price"],
     "img2txt": ["image_to_text", "image_to_text_price"],
     "img-rmbg": ["image_remove_background", "image_remove_background_price"],

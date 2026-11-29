@@ -29,7 +29,7 @@ TOOL_MODULES = (audio, embedding, image, prompt, utility, video)
 # Slugs are quoted in the descriptions: (e.g., 'Flux1schnell', 'ZImageTurbo_INT8')
 QUOTED = re.compile(r"'([A-Za-z0-9][A-Za-z0-9_.\-]*)'")
 # Defaults of endpoints in limited availability (synchronous transcription): the model
-# list of an account without access need not show them, so no snapshot can vouch for them.
+# list does not show them, so no snapshot can vouch for them.
 NOT_IN_EVERY_CATALOGUE = {"FluidSpeechPro"}
 
 

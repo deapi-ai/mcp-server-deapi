@@ -1,6 +1,5 @@
 """Audio processing tools for deAPI MCP server."""
 
-import re
 from typing import Annotated, Any, Literal, Optional
 
 from pydantic import Field
@@ -294,10 +293,8 @@ SYNC_AVAILABILITY_NOTE = (
     "Synchronous transcription is in limited availability; accounts without access get a "
     "404 or a 422 on `model`."
 )
-USE_REGULAR_TRANSCRIPTION = (
-    "Fast transcription is for short audio clips; for longer audio use audio_transcription "
-    "(regular transcription) with the same audio."
-)
+# Not every model list shows the sync model (its type is audio_sync2text), so it is a known
+# id here rather than one taken from the catalogue.
 _SYNC_MODEL_HELP = (
     "Synchronous transcription model. Default FluidSpeechPro; detects the language automatically"
 )
@@ -305,11 +302,10 @@ _SYNC_TS_LEVEL_HELP = (
     "Timestamp granularity: 'segment' or 'word'; implies include_ts. Words keep their "
     "punctuation"
 )
-# A clip over the API's limits is a 422 under `source_file` saying how long it is and what
-# the endpoint takes ("The audio is ... s long; synchronous transcription takes up to ...")
-# or that the file is over the size cap ("The source file field must not be greater than
-# ... kilobytes.").
-_OVER_LIMIT = re.compile(r"s long|takes up to|too long|must not be greater than", re.IGNORECASE)
+# A clip over the API's limits is a 422 on `source_file` (or on `duration_seconds` for a
+# quote) whose message states the current limit. The wording differs between endpoints, so
+# the field is what is matched, never the text.
+_LIMITED_FIELDS = ("source_file", "duration_seconds")
 
 
 def _field_errors(e: DeapiAPIError, field: str) -> list[str]:
@@ -323,13 +319,17 @@ def _field_errors(e: DeapiAPIError, field: str) -> list[str]:
     return [str(m) for m in (messages if isinstance(messages, list) else [messages])]
 
 
-def _sync_transcription_error(e: DeapiAPIError) -> dict[str, Any]:
+def _sync_transcription_error(
+    e: DeapiAPIError,
+    alternative: str = "audio_transcription (regular transcription) with the same audio",
+) -> dict[str, Any]:
     """Explain the sync endpoint's refusals the caller can act on.
 
     A 404, or a 422 on `model`, means this account has no access to synchronous
-    transcription. A 422 on `source_file` saying the clip is too long or too large
-    is passed through as the API worded it (it states the current limit), with a
-    pointer to the async tool. Anything else is reported as the API worded it.
+    transcription. A 422 on the audio (`source_file`, or `duration_seconds` for a
+    quote) is passed through as the API worded it, since it states the current
+    limit, with a pointer to `alternative` in case the clip is over it. Anything
+    else is reported as the API worded it.
     """
     if e.status_code == 404 or (e.status_code == 422 and _field_errors(e, "model")):
         return {
@@ -339,8 +339,12 @@ def _sync_transcription_error(e: DeapiAPIError) -> dict[str, Any]:
                 f"{SYNC_AVAILABILITY_NOTE} Use audio_transcription instead. (API: {e})"
             ),
         }
-    if e.status_code == 422 and any(_OVER_LIMIT.search(m) for m in _field_errors(e, "source_file")):
-        return {"success": False, "error": f"API error: {e} {USE_REGULAR_TRANSCRIPTION}"}
+    if e.status_code == 422 and any(_field_errors(e, field) for field in _LIMITED_FIELDS):
+        hint = (
+            "If the audio is too long or too large for fast transcription (short audio clips), "
+            f"use {alternative}."
+        )
+        return {"success": False, "error": f"API error: {e} {hint}"}
     return {"success": False, "error": f"API error: {str(e)}"}
 
 
@@ -446,7 +450,7 @@ async def audio_transcription_sync_price(
             return build_price_response(price_response)
 
     except DeapiAPIError as e:
-        return _sync_transcription_error(e)
+        return _sync_transcription_error(e, alternative="audio_transcription_price")
     except Exception as e:
         return {"success": False, "error": f"Unexpected error: {str(e)}"}
 
