@@ -90,8 +90,8 @@ def payload(job_id="job-1", event="job.completed", delivery_id=None) -> bytes:
 
 class TestSignature:
 
-    def test_format_matches_php(self):
-        """signPayload returns 'sha256=' + hex; the verifier must expect the same."""
+    def test_format_matches_api(self):
+        """The API signs as 'sha256=' + hex; the verifier must expect the same."""
         sig = compute_signature(SECRET, "1700000000", b'{"a":1}')
         assert sig.startswith("sha256=")
         assert len(sig) == len("sha256=") + 64

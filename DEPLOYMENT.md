@@ -4,7 +4,7 @@ This guide explains how to deploy the deAPI MCP Server on a remote host and conn
 
 ## Overview
 
-The deAPI MCP Server (`deapi_mcp/server_remote.py`) uses HTTP/SSE transport and can run in two deployment scenarios:
+The deAPI MCP Server (`deapi_mcp/server_remote.py`) speaks MCP over Streamable HTTP and can run in two deployment scenarios:
 
 1. **Local Deployment** - Server runs on your local machine (localhost:8000)
 2. **Remote Deployment** - Server deployed to a remote host accessible over the network
@@ -149,38 +149,15 @@ fly launch
 fly deploy
 ```
 
-#### Heroku
-```bash
-heroku create mcp-server-deapi
-git push heroku main
-```
-
 ## Connecting MCP Clients
 
-### From Claude Desktop
+### From Claude Desktop / Claude.ai
 
-Edit your Claude Desktop config (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS or `%APPDATA%\Claude\claude_desktop_config.json` on Windows):
-
-```json
-{
-  "mcpServers": {
-    "deapi-remote": {
-      "url": "http://your-server-ip:8000/mcp"
-    }
-  }
-}
-```
-
-Or if using HTTPS with a domain:
-```json
-{
-  "mcpServers": {
-    "deapi-remote": {
-      "url": "https://mcp-server-deapi.yourdomain.com/mcp"
-    }
-  }
-}
-```
+Add the server as a custom connector (**Customize → Connectors → Add custom connector**) with
+the URL `https://mcp-server-deapi.yourdomain.com/mcp`, then **Connect** and sign in with your
+deAPI API key. Claude needs a public HTTPS URL. Claude Desktop's `claude_desktop_config.json`
+runs only local (stdio) servers and does not take this URL. See the
+[README](README.md#connecting-from-claude-desktop--claudeai) for the other ways to sign in.
 
 ### From Other MCP Clients
 
@@ -241,8 +218,10 @@ mcp-server-deapi.yourdomain.com {
 
 ### 2. Authentication
 
-Every MCP request must carry a deAPI token, either directly (`Authorization: Bearer <deAPI token>`)
-or as an access token from the built-in OAuth 2.0 server; unauthenticated calls get `401`. A
+Every MCP request must carry a deAPI token, either directly (`Authorization: Bearer <deAPI token>`
+or `X-API-Key: <deAPI token>`) or as an access token from the built-in OAuth 2.0 server (a
+pre-registered client, or the sign-in screen for clients that register themselves);
+unauthenticated calls get `401`. A
 plain key is checked once with deAPI and a key it refuses also gets `401`; the server must be
 able to reach the deAPI API for that (when it cannot, keys are let through). The server never
 stores tokens. See [AUTH.md](AUTH.md).
@@ -308,10 +287,11 @@ python -m deapi_mcp.server_remote 2>&1 | tee /var/log/mcp-server-deapi.log
 - Verify server is running: `netstat -tlnp | grep 8000`
 - Check server logs
 
-### SSE Connection Drops
-- Increase proxy timeouts (nginx: `proxy_read_timeout`)
+### Tool Calls Cut Off
+- Each tool call answers as a streamed (SSE) response that can stay open up to
+  `DEAPI_TOOL_MAX_WAIT` (45 s): raise proxy read timeouts above that (nginx:
+  `proxy_read_timeout`) and turn off response buffering
 - Check network stability
-- Enable reconnection logic in client
 
 ## Cost Optimization
 

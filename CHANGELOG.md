@@ -16,6 +16,18 @@ releases are git tags `vX.Y.Z`.
   retired: it says what a model must list in the model list instead. The default
   transcription model stays `WhisperLargeV3Ct2`. Tests follow the current models.
 
+### Documentation
+- README, AUTH.md and DEPLOYMENT.md lead with the sign-in window for Claude; the
+  `claude_desktop_config.json` examples are gone (Claude Desktop takes remote servers from
+  Connectors only), and so are the Heroku steps, which never produced a working process.
+- The tool count is 48 (README, `server.json`). The OAuth metadata example in AUTH.md matches
+  what the server returns, and the key check's 10-minute verdict for a key refused on a real
+  call is documented.
+- `.env.example`: `PUBLIC_BASE_URL` is required behind a proxy, and `DEAPI_JWT_SECRET_KEY` is
+  required off loopback (the server refuses to start without it there).
+- README: reads are retried up to 3 times (4 attempts), and `enhance_prompt` is on the video
+  tools too.
+
 ## 0.8.1
 
 ### Changed

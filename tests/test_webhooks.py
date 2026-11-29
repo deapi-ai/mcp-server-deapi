@@ -125,7 +125,7 @@ class TestEveryGenerationToolForwardsWebhooks:
         assert params["webhook_secret"].default is None
 
     def test_price_tools_do_not_accept_webhooks(self):
-        """Price endpoints don't merge webhookRules(); exposing them there would mislead."""
+        """Price endpoints don't accept webhook fields; exposing them there would mislead."""
         import deapi_mcp.tools.image as image
 
         assert "webhook_url" not in inspect.signature(image.text_to_image_price).parameters

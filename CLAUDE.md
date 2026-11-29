@@ -33,7 +33,7 @@ The OpenAPI 3.0 specification is available at https://docs.deapi.ai/.
 
 ### Server
 
-The primary server is `deapi_mcp/server_remote.py` — an HTTP/SSE-based MCP server built with FastMCP. This is the only server entry point (stdio transport is not used).
+The primary server is `deapi_mcp/server_remote.py` — a Streamable HTTP MCP server built with FastMCP. This is the only server entry point (stdio transport is not used).
 
 ### Authentication Flow
 
@@ -52,7 +52,7 @@ The primary server is `deapi_mcp/server_remote.py` — an HTTP/SSE-based MCP ser
 - **`deapi_mcp/middleware.py`** - Model cache middleware that enriches tool descriptions with available models
 - **`deapi_mcp/key_verifier.py`** - Checks a plain API key (Bearer or OAuth `client_secret`) with one free `GET account/balance`; verdict cached under an HMAC of the key (valid 10 min, invalid 60 s, unknown 15 s), one probe per key at a time. Only a 401 rejects; 5xx, 429 and timeouts let the key through. Off with `DEAPI_VERIFY_API_KEYS=false`
 - **`deapi_mcp/landing.py`** - The setup page at `GET /`: static HTML, inline CSS and one small inline script (copy buttons, hidden without it) allowed by their hashes in the CSP; endpoint from `PUBLIC_BASE_URL`, tool list from the registry (`list_tools(run_middleware=False)`). Keep client snippets in step with the clients' docs
-- **`deapi_mcp/oauth_clients.py`** - Public OAuth clients: stateless DCR (`POST /register`; the `client_id` is HMAC-signed metadata) and Client ID Metadata Documents (fetched with `safe_fetch`, no redirects, 5 kB, cached 5 min). Every registration is public (`none`); extra grants are ignored. Redirect URIs match exactly; loopback `http` on any port, query ignored
+- **`deapi_mcp/oauth_clients.py`** - Public OAuth clients: stateless DCR (`POST /register`; the `client_id` is HMAC-signed metadata) and Client ID Metadata Documents (fetched with `safe_fetch`, no redirects, 5 kB, cached 5 min). Every registration is public (`none`); extra grants are ignored. Redirect URIs match exactly; loopback `http` on any port, and the query may be left out (one that is sent must match)
 - **`deapi_mcp/consent.py`** - The sign-in screen at `/authorize` for public clients: GET shows it, POST checks the key with deAPI and issues the code (key Fernet-encrypted in the code record). Signed request token between GET and POST, double-submit CSRF cookie, per-IP wrong-key limiter (Redis, in-memory fallback). The `deapi-mcp` client never sees it
 - **`deapi_mcp/auth_code_store.py`** - Single-use OAuth authorization codes: Redis when `DEAPI_REDIS_HOST` is set (any replica can redeem a code), in-memory otherwise (single replica only)
 - **`deapi_mcp/observability.py`** - Per-call outcome (`CallOutcome` on a ContextVar, `note_*` recorders, `classify`) and injectable no-op sinks; the core has no metrics dependency. `classify` labels a failed call from its most recent note; work whose failure the call survives runs inside `errors_tolerated()` (or calls `forget_api_error()` before a retry) so it never labels the call
@@ -89,7 +89,7 @@ Tools are organized by category:
 1. Check the OpenAPI spec at https://docs.deapi.ai/ for endpoint details
 2. Add request/response schemas to `deapi_mcp/schemas.py` if needed
 3. Create tool function in the appropriate file under `deapi_mcp/tools/`
-4. Register in `deapi_mcp/server_remote.py` with `mcp.tool()(your_function)` — registration is call-style at module level, NOT the `@mcp.tool()` decorator
+4. Register in `register_core_tools()` in `deapi_mcp/server_remote.py` with `server.tool()(your_function)` — registration is call-style, NOT the `@mcp.tool()` decorator
 5. Tool must:
    - NOT accept `deapi_api_token` parameter (handled by server auth)
    - Use `get_client()` to get the authenticated client

@@ -380,10 +380,9 @@ class DeapiClient:
         """Get list of available models, following pagination to the last page.
 
         The endpoint is paginated and defaults to 25 items per page, while the API
-        caps `limit` at 50 server-side (`min($request->input('limit', 25), 50)`).
-        Requesting a large limit is therefore not sufficient on its own — once the
-        catalogue exceeds the cap, a single request silently truncates again. The
-        page loop is what actually makes this correct.
+        caps `limit` at 50. Requesting a large limit is therefore not sufficient on
+        its own — once the catalogue exceeds the cap, a single request silently
+        truncates again. The page loop is what actually makes this correct.
 
         Returns:
             ModelsResponse whose `data` holds every model across all pages, and
