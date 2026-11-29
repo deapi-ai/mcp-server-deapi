@@ -18,6 +18,13 @@ releases are git tags `vX.Y.Z`.
   as not available for the account.
   The tool count is 50 (README, `server.json`).
 
+### Fixed
+- Audio given as a data URI of type `audio/mp4`, `audio/x-m4a`, `audio/x-wav`, `video/webm` or
+  `video/mp4`, or with a parameter such as `;codecs=opus` (browser voice notes), is uploaded as
+  that file. Before, it was decoded as bare base64 and uploaded as garbage. A data URI of any
+  other type is refused with the list of supported types. Audio URLs served as MP4/M4A keep
+  their type too. This applies to every tool that takes audio.
+
 ## 0.8.2
 
 ### Changed
