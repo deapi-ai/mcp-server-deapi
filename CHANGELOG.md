@@ -5,8 +5,34 @@ releases are git tags `vX.Y.Z`.
 
 ## 0.10.0
 
-The server now talks to deAPI only through the deAPI Python SDK's public API (`deapi-sdk` 0.8).
-Tool names, parameters, annotations and result shapes are unchanged, except where listed below.
+The server now talks to deAPI only through the deAPI Python SDK's public API (`deapi-sdk` 0.8),
+answers rate limits within the tool call, words the API's refusals so an agent can act on them,
+and no longer publishes API limits of its own. Tool names and annotations are unchanged;
+parameter and result changes are listed below.
+
+### Fixed
+- A rate-limited (429) call no longer outlasts the tool call. Before, a 429 was retried after a
+  `Retry-After` of up to 60 s on each of `DEAPI_MAX_RETRIES` retries, so one job submission could
+  wait about three minutes: past `DEAPI_TOOL_MAX_WAIT` and the call timeout of many MCP clients.
+  The job could then be created after the client gave up, and a retry by the agent paid twice.
+  Now a 429 is retried only when its `Retry-After` is at most 5 s, and a write (job submission,
+  price quote, key change) at most once; reads keep `DEAPI_MAX_RETRIES`. A longer `Retry-After`
+  is reported at once. Either way the result says how long to wait (from `Retry-After`) and, for
+  a write, that nothing was processed or charged.
+- A 429 while waiting for a job that was already submitted no longer ends the call as a failure,
+  which could lead an agent to submit the paid job again. The tool answers as for a job still
+  running (`success: true`, `done: false`, `job_id`, and the `check_job_status` call to make),
+  with `rate_limited: true` and how long to wait from `Retry-After`. `check_job_status` answers a
+  429 the same way. Other errors while waiting keep their handling.
+- A request naming a retired model (410 `model_retired`) now says which model, the date it was
+  retired and the model to use instead, from the API's response, rather than a bare API error.
+- A 403 is told apart by the API's code: a key whose IP allowlist does not include this server, a
+  key whose role needs ADMIN (`insufficient_permissions`), and a suspended account (the API's
+  JSON 403 without a code; a 403 page from a proxy in between keeps its own text). Before, every
+  403 from the account tools read "needs an ADMIN key".
+- The server's log no longer records the URLs of requests to deAPI: the HTTP client's own
+  loggers (`httpx`, `httpcore`) log at WARNING, so the result and media URLs of users' jobs,
+  which can carry access tokens, do not reach the log. The server's own log lines are unchanged.
 
 ### Changed
 - Every tool calls the SDK's typed method for its endpoint (`images.generate`,
@@ -20,68 +46,7 @@ Tool names, parameters, annotations and result shapes are unchanged, except wher
   `DEAPI_MODEL_CACHE_TTL`): card defaults, tool descriptions and `get_available_models` share it,
   so a tool call fetches the catalogue at most once, and not at all while it is fresh.
 - Refusals are worded from the SDK's typed errors (401, 403 by reason, 410 retired model, 422
-  with every field error, 429). Same texts as 0.9.1.
-- A 429 whose `Retry-After` is longer than the 5 s this server waits is reported at once (when
-  to try again, and for a write that nothing was charged) instead of after one more refused
-  request. A rate-limited status read of a submitted job still hands the job back.
-- Some requests are encoded differently, same fields: `text_to_video`, URL transcriptions,
-  `text_to_music` without a reference file and several quotes are sent as JSON; the prompt
-  booster and the fast transcription quote as multipart; `image_to_video` reference files as
-  numbered parts (`ref_images[0]`, ...), in the same order.
-- `guidance` is sent on a generation only when the caller sets it (no current model takes it;
-  the card's default applies).
-- Speech: outside `custom_voice` mode no voice is sent unless the caller gives one (the API
-  needs a voice only there: a clone takes `ref_audio`, a design takes `instruct`); the job and
-  its quote now send the same fields.
-- Uploads are passed with the content type this server detected.
-- `video_upscale` and its quote: an unset `scale` is the card's default factor, else the
-  smallest of the range. A `scale` given for a fixed-factor model is no longer refused here; the
-  API's 422 says why.
-- `audio_transcription_sync`: an empty, null or missing transcript is an empty result
-  (`success: true`, `result: ""`) instead of "The API answered without a transcript."
-- `text_to_music_price` takes `audio_format`, so the quote is checked against the format the job
-  will use.
-
-### Added
-- `CLAUDE.md`: "New endpoints: SDK first". New endpoints and API behaviour changes land in the
-  SDK first; this server then calls the SDK method. The raw `client.request()` path only for
-  what the SDK lacks, marked `TODO(sdk)`.
-- Golden results: every tool's requests and result, replayed against a fake deAPI
-  (`tests/test_golden_tools.py`).
-
-### Removed
-- `DeapiClient.submit_job`, `calculate_price`, `post_sync`, `get_balance`, `_request` (use
-  `submit`, `quote`, `call` or `request`); the server's own model cache and its pagination;
-  `resolve_generation_params`; `ensure_model_cache(ttl=)` and `ModelEnrichmentMiddleware(ttl=)`.
-
-### Dependencies
-- `deapi-sdk>=0.8,<0.9`. `uv.lock` still pins `deapi-sdk` 0.7.0, because 0.8.0 is not on PyPI
-  yet; regenerate it with `uv lock` once it is (release follow-up).
-
-## 0.9.1
-
-### Fixed
-- A rate-limited (429) call no longer outlasts the tool call. The SDK transport honoured a
-  `Retry-After` of up to 60 s on each of `DEAPI_MAX_RETRIES` retries, so one job submission could
-  wait about three minutes: past `DEAPI_TOOL_MAX_WAIT` and the call timeout of many MCP clients.
-  The job could then be created after the client gave up, and a retry by the agent paid twice.
-  Now a 429 retry waits the API's `Retry-After` but at most 5 s, and a write (job submission,
-  price quote, key change) is retried at most once; reads keep `DEAPI_MAX_RETRIES`. When the
-  retries run out, the result says how long to wait (from `Retry-After`) and, for a write, that
-  nothing was processed or charged.
-- A 429 while waiting for a job that was already submitted no longer ends the call as a failure,
-  which could lead an agent to submit the paid job again. The tool answers as for a job still
-  running (`success: true`, `done: false`, `job_id`, and the `check_job_status` call to make),
-  with `rate_limited: true` and how long to wait from `Retry-After`. `check_job_status` answers a
-  429 the same way. Other errors while waiting keep their handling.
-- A request naming a retired model (410 `model_retired`) now says which model, the date it was
-  retired and the model to use instead, from the API's response, rather than a bare API error.
-- A 403 is told apart by the API's code: a key whose IP allowlist does not include this server, a
-  key whose role needs ADMIN (`insufficient_permissions`), and a suspended account (the API's
-  JSON 403 without a code; a 403 page from a proxy in between keeps its own text). Before, every
-  403 from the account tools read "needs an ADMIN key".
-
-### Changed
+  with every field error, 429), in one place.
 - The tools no longer publish or enforce API limits of their own. These bounds are gone from the
   tool schemas, so the API (and the model card) decides: `text_to_music` and
   `text_to_music_price` `duration` (was 10-600 s, which no model allows in full),
@@ -96,9 +61,39 @@ Tool names, parameters, annotations and result shapes are unchanged, except wher
   checked for length here (the https and secret-needs-URL rules stay); the API's 422 says why.
 - Media fetched from a URL is capped by `DEAPI_MAX_UPLOAD_MB` alone, which is this server's own
   limit; the per-type caps that copied the API's file size limits are gone.
-- `deapi-sdk>=0.6.1,<0.8` (tested on 0.6.1 and 0.7.0; `uv.lock` pins 0.7.0, the version a
-  fresh install resolves). `DeapiError`, `NetworkError` and
-  `RateLimitError` come from the SDK's public package.
+- Some requests are encoded differently, same fields: `text_to_video`, URL transcriptions,
+  `text_to_music` without a reference file and several quotes are sent as JSON; the prompt
+  booster and the fast transcription quote as multipart; `image_to_video` reference files as
+  numbered parts (`ref_images[0]`, ...), in the same order. Uploads carry the content type this
+  server detected.
+- `guidance` is sent on a generation only when the caller sets it (no current model takes it;
+  the card's default applies).
+- Speech: outside `custom_voice` mode no voice is sent unless the caller gives one (the API
+  needs a voice only there: a clone takes `ref_audio`, a design takes `instruct`); the job and
+  its quote send the same fields.
+- `video_upscale` and its quote: an unset `scale` is the card's default factor, else the
+  smallest of the range. A `scale` given for a fixed-factor model is no longer refused here; the
+  API's 422 says why.
+- `audio_transcription_sync`: an empty, null or missing transcript is an empty result
+  (`success: true`, `result: ""`) instead of "The API answered without a transcript."
+
+### Added
+- `text_to_music_price` takes `audio_format`, so the quote is checked against the format the job
+  will use.
+- `CLAUDE.md`: "New endpoints: SDK first". New endpoints and API behaviour changes land in the
+  SDK first; this server then calls the SDK method. The raw `client.request()` path only for
+  what the SDK lacks, marked `TODO(sdk)`.
+- Golden results: every tool's requests and result, replayed against a fake deAPI
+  (`tests/test_golden_tools.py`).
+
+### Removed
+- From the Python API of the package: `DeapiClient.submit_job`, `calculate_price`, `post_sync`,
+  `get_balance`, `_request` (use `submit`, `quote`, `call` or `request`); the server's own model
+  cache and its pagination; `resolve_generation_params`; `ensure_model_cache(ttl=)` and
+  `ModelEnrichmentMiddleware(ttl=)`.
+
+### Dependencies
+- `deapi-sdk>=0.8,<0.9`, used only through its public API (no private SDK modules).
 
 ## 0.9.0
 
