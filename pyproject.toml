@@ -28,8 +28,8 @@ dependencies = [
     "pydantic>=2.0.0",
     "pydantic-settings>=2.0.0",
     # The deAPI SDK backs the HTTP client. deapi_mcp uses its private modules (_client,
-    # _config, _exceptions), so stay within one minor version and re-test on every bump.
-    "deapi-sdk>=0.6.1,<0.7",
+    # _config), so cap below the first untested minor version and re-test on every bump.
+    "deapi-sdk>=0.6.1,<0.8",
     "python-dotenv>=1.0.0",
     "uvicorn>=0.30.0",
     "PyJWT>=2.8.0",

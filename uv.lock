@@ -516,7 +516,7 @@ dev = [
 requires-dist = [
     { name = "black", marker = "extra == 'dev'", specifier = ">=24.0.0" },
     { name = "cryptography", specifier = ">=42.0.0" },
-    { name = "deapi-sdk", specifier = ">=0.6.1,<0.7" },
+    { name = "deapi-sdk", specifier = ">=0.6.1,<0.8" },
     { name = "fakeredis", extras = ["lua"], marker = "extra == 'dev'", specifier = ">=2.26" },
     { name = "fastmcp", specifier = ">=4.0.4,<5" },
     { name = "httpx", specifier = ">=0.27.0" },
