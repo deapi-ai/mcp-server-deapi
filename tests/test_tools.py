@@ -232,80 +232,41 @@ class TestTextToAudioPrice:
 
 
 class TestTextToEmbedding:
-    @pytest.mark.asyncio
-    async def test_single_string_input(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result(result=[[0.1, 0.2, 0.3]])
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_single_string_input(self, fake_api):
+        from deapi_mcp.tools.embedding import text_to_embedding
 
-        with (
-            patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.embedding.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.embedding import text_to_embedding
-
-            result = await text_to_embedding(input="Hello world")
+        result = await text_to_embedding(input="Hello world")
 
         assert result["success"] is True
+        sent = fake_api.fields("embeddings")
+        assert sent["input"] == "Hello world"
+        assert sent["model"] == "Bge_M3_FP16"
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["endpoint"] == "embeddings"
-        assert call_kwargs["json_data"]["input"] == "Hello world"
-        assert call_kwargs["json_data"]["model"] == "Bge_M3_FP16"
+    async def test_list_input(self, fake_api):
+        from deapi_mcp.tools.embedding import text_to_embedding
 
-    @pytest.mark.asyncio
-    async def test_list_input(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+        await text_to_embedding(input=["Hello", "World"])
 
-        with (
-            patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.embedding.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.embedding import text_to_embedding
+        assert fake_api.fields("embeddings")["input"] == ["Hello", "World"]
 
-            await text_to_embedding(input=["Hello", "World"])
+    async def test_uses_json_not_multipart(self, fake_api):
+        from deapi_mcp.tools.embedding import text_to_embedding
 
-        json_data = mock_client.submit_job.call_args.kwargs["json_data"]
-        assert json_data["input"] == ["Hello", "World"]
+        await text_to_embedding(input="test")
 
-    @pytest.mark.asyncio
-    async def test_uses_json_not_multipart(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
-
-        with (
-            patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.embedding.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.embedding import text_to_embedding
-
-            await text_to_embedding(input="test")
-
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert "json_data" in call_kwargs
-        assert call_kwargs.get("data") is None
-        assert call_kwargs.get("files") is None
+        sent = fake_api.last("embeddings")
+        assert "json" in sent
+        assert "multipart" not in sent and "form" not in sent
 
 
 class TestTextToEmbeddingPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.embedding import text_to_embedding_price
 
-        with patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client):
-            from deapi_mcp.tools.embedding import text_to_embedding_price
-
-            result = await text_to_embedding_price(input="Hello")
+        result = await text_to_embedding_price(input="Hello")
 
         assert result["success"] is True
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "embeddings/price"
+        assert fake_api.fields("embeddings/price") == {"input": "Hello", "model": "Bge_M3_FP16"}
 
 
 # =============================================================================
@@ -479,17 +440,12 @@ class TestErrorHandling:
         assert result["success"] is False
         assert "Invalid file format" in result["error"]
 
-    @pytest.mark.asyncio
     async def test_embedding_api_error(self):
         """text_to_embedding should catch DeapiAPIError."""
-        mock_client = make_mock_client()
-        from deapi_mcp.deapi_client import DeapiAPIError
+        from deapi_mcp.tools.embedding import text_to_embedding
 
-        mock_client.submit_job.side_effect = DeapiAPIError("Auth failed", status_code=401)
-
-        with patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client):
-            from deapi_mcp.tools.embedding import text_to_embedding
-
+        refused = {"POST embeddings": [(401, {"message": "Auth failed"}, {})]}
+        with fake_deapi("tok-tools", errors=refused):
             result = await text_to_embedding(input="test")
 
         assert result["success"] is False
@@ -905,71 +861,48 @@ class TestAudioToVideoPrice:
 
 
 class TestPromptBooster:
-    @pytest.mark.asyncio
-    async def test_text_only_call_uses_post_sync(self):
-        mock_client = make_mock_client()
-        mock_client.post_sync = AsyncMock(
-            return_value={
-                "prompt": "an enhanced beautiful landscape",
-                "negative_prompt": None,
-            }
+    async def test_text_only_call(self, fake_api):
+        from deapi_mcp.tools.prompt import prompt_booster
+
+        result = await prompt_booster(
+            prompt="a landscape",
+            type="images.generations",
+            model_slug="Flux1schnell",
         )
 
-        with patch("deapi_mcp.tools.prompt.get_client", return_value=mock_client):
-            from deapi_mcp.tools.prompt import prompt_booster
-
-            result = await prompt_booster(
-                prompt="a landscape",
-                type="images.generations",
-                model_slug="Flux1schnell",
-            )
-
-        assert result["success"] is True
-        assert result["prompt"] == "an enhanced beautiful landscape"
-        assert result["negative_prompt"] is None
-
-        call_kwargs = mock_client.post_sync.call_args.kwargs
-        assert call_kwargs["endpoint"] == "prompts/enhancements"
-        form_data = call_kwargs["data"]
+        assert result == {
+            "success": True,
+            "prompt": "a detailed prompt",
+            "negative_prompt": "blurry",
+        }
+        sent = fake_api.last("prompts/enhancements")
+        # The endpoint declares multipart/form-data, with or without an image.
+        form_data = sent["multipart"]
         assert form_data["prompt"] == "a landscape"
         assert form_data["type"] == "images.generations"
         assert form_data["model_slug"] == "Flux1schnell"
         assert "negative_prompt" not in form_data
-        assert call_kwargs.get("files") is None
+        assert "files" not in sent
 
-    @pytest.mark.asyncio
-    async def test_with_image_uploads_multipart(self):
-        mock_client = make_mock_client()
-        mock_client.post_sync = AsyncMock(return_value={"prompt": "x"})
+    async def test_with_image_uploads_multipart(self, fake_api):
+        from deapi_mcp.tools.prompt import prompt_booster
 
-        with patch("deapi_mcp.tools.prompt.get_client", return_value=mock_client):
-            from deapi_mcp.tools.prompt import prompt_booster
-
-            await prompt_booster(
-                prompt="edit this",
-                type="images.edits",
-                model_slug="Flux1schnell",
-                negative_prompt="ugly",
-                image=make_base64_image(),
-            )
-
-        call_kwargs = mock_client.post_sync.call_args.kwargs
-        assert call_kwargs["data"]["negative_prompt"] == "ugly"
-        assert call_kwargs["files"] is not None
-        assert "image" in call_kwargs["files"]
-
-    @pytest.mark.asyncio
-    async def test_api_error_returned_in_dict(self):
-        mock_client = make_mock_client()
-        from deapi_mcp.deapi_client import DeapiAPIError
-
-        mock_client.post_sync = AsyncMock(
-            side_effect=DeapiAPIError("No guide available", status_code=422)
+        await prompt_booster(
+            prompt="edit this",
+            type="images.edits",
+            model_slug="Flux1schnell",
+            negative_prompt="ugly",
+            image=make_base64_image(),
         )
 
-        with patch("deapi_mcp.tools.prompt.get_client", return_value=mock_client):
-            from deapi_mcp.tools.prompt import prompt_booster
+        assert fake_api.fields("prompts/enhancements")["negative_prompt"] == "ugly"
+        assert [f["field"] for f in fake_api.files("prompts/enhancements")] == ["image"]
 
+    async def test_api_error_returned_in_dict(self):
+        from deapi_mcp.tools.prompt import prompt_booster
+
+        refused = {"POST prompts/enhancements": [(422, {"message": "No guide available"}, {})]}
+        with fake_deapi("tok-tools", errors=refused):
             result = await prompt_booster(
                 prompt="test",
                 type="images.generations",
@@ -977,30 +910,19 @@ class TestPromptBooster:
             )
 
         assert result["success"] is False
-        assert "API error" in result["error"]
+        assert result["error"] == "API error: No guide available"
 
 
 class TestPromptBoosterPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint(self):
-        mock_client = make_mock_client()
-        mock_client.calculate_price = AsyncMock(return_value={"price": 0.0001})
+    async def test_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.prompt import prompt_booster_price
 
-        with patch("deapi_mcp.tools.prompt.get_client", return_value=mock_client):
-            from deapi_mcp.tools.prompt import prompt_booster_price
+        result = await prompt_booster_price(
+            prompt="a landscape", type="images.generations", model_slug="Flux1schnell"
+        )
 
-            result = await prompt_booster_price(
-                prompt="a landscape",
-                type="images.generations",
-                model_slug="Flux1schnell",
-            )
-
-        assert result["success"] is True
-        assert result["price"] == 0.0001
-
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "prompts/enhancements/price"
-        assert call_kwargs["data"]["type"] == "images.generations"
+        assert result == {"success": True, "price": 0.0042}
+        assert fake_api.fields("prompts/enhancements/price")["type"] == "images.generations"
 
 
 # =============================================================================

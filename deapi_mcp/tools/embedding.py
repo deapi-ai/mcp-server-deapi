@@ -42,19 +42,17 @@ async def text_to_embedding(
     try:
         client = get_client()
         async with client:
-            request_data = {
-                "input": input,
-                "model": model,
-                "return_result_in_response": return_result_in_response,
-            }
-
-            job_response = await client.submit_job(
-                endpoint="embeddings",
-                json_data=request_data,
+            job_id = await client.submit(
+                lambda webhook: client.sdk.embeddings.create(
+                    input=input,
+                    model=model,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="embedding")
             result = await polling_manager.poll_until_complete(job_id)
@@ -84,17 +82,11 @@ async def text_to_embedding_price(
     try:
         client = get_client()
         async with client:
-            request_data = {
-                "input": input,
-                "model": model,
-            }
-
-            price_response = await client.calculate_price(
-                endpoint="embeddings/price",
-                json_data=request_data,
+            price = await client.quote(
+                lambda: client.sdk.embeddings.create_price(input=input, model=model),
+                model=model,
             )
-
-            return build_price_response(price_response.get("data") or {})
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}

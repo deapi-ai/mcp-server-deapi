@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
-from ..utils import prepare_image_upload_async
+from ..utils import prepare_image_upload_async, sdk_file
 
 PromptBoosterType = Literal[
     "images.generations",
@@ -68,29 +68,22 @@ async def prompt_booster(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "prompt": prompt,
-                "type": type,
-                "model_slug": model_slug,
-            }
-            if negative_prompt:
-                form_data["negative_prompt"] = negative_prompt
-
-            files = None
-            if image:
-                field_name, file_tuple = await prepare_image_upload_async(image, "image")
-                files = {field_name: file_tuple}
-
-            response = await client.post_sync(
-                endpoint="prompts/enhancements",
-                data=form_data,
-                files=files,
+            reference = (
+                sdk_file(await prepare_image_upload_async(image, "image")) if image else None
             )
+            async with client.call(write=True, model=model_slug):
+                boosted = await client.sdk.prompts.enhance(
+                    prompt=prompt,
+                    type=type,
+                    model_slug=model_slug,
+                    negative_prompt=negative_prompt or None,
+                    image=reference,
+                )
 
             return {
                 "success": True,
-                "prompt": response.get("prompt"),
-                "negative_prompt": response.get("negative_prompt"),
+                "prompt": boosted.prompt,
+                "negative_prompt": boosted.negative_prompt,
             }
 
     except ValueError as e:
@@ -126,26 +119,21 @@ async def prompt_booster_price(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "prompt": prompt,
-                "type": type,
-                "model_slug": model_slug,
-            }
-            if negative_prompt:
-                form_data["negative_prompt"] = negative_prompt
-
-            files = None
-            if image:
-                field_name, file_tuple = await prepare_image_upload_async(image, "image")
-                files = {field_name: file_tuple}
-
-            price_response = await client.calculate_price(
-                endpoint="prompts/enhancements/price",
-                data=form_data,
-                files=files,
+            reference = (
+                sdk_file(await prepare_image_upload_async(image, "image")) if image else None
+            )
+            quote = await client.quote(
+                lambda: client.sdk.prompts.enhance_price(
+                    prompt=prompt,
+                    type=type,
+                    model_slug=model_slug,
+                    negative_prompt=negative_prompt or None,
+                    image=reference,
+                ),
+                model=model_slug,
             )
 
-            return {"success": True, "price": price_response.get("price")}
+            return {"success": True, "price": quote.get("price")}
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid image format: {str(e)}"}

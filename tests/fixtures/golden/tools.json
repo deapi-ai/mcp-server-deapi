@@ -3933,13 +3933,13 @@
  "prompt_booster": {
   "requests": [
    {
-    "form": {
+    "method": "POST",
+    "multipart": {
      "model_slug": "Flux1schnell",
      "negative_prompt": "blur",
      "prompt": "a fox",
      "type": "txt2img"
     },
-    "method": "POST",
     "path": "prompts/enhancements"
    }
   ],
@@ -3978,12 +3978,12 @@
  "prompt_booster_price": {
   "requests": [
    {
-    "form": {
+    "method": "POST",
+    "multipart": {
      "model_slug": "Flux1schnell",
      "prompt": "a fox",
      "type": "txt2img"
     },
-    "method": "POST",
     "path": "prompts/enhancements/price"
    }
   ],
