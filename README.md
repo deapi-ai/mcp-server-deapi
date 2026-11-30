@@ -270,7 +270,7 @@ Use audio_transcription with:
 
 ### Key Components
 
-- **DeapiClient** (`deapi_mcp/deapi_client.py`): HTTP client with auth forwarding, built on the [deAPI Python SDK](https://github.com/deapi-ai/deapi-python-sdk) transport
+- **DeapiClient** (`deapi_mcp/deapi_client.py`): the [deAPI Python SDK](https://github.com/deapi-ai/deapi-python-sdk) client of one tool call, for the caller's key, over a shared connection pool and a shared model catalogue cache
 - **PollingManager** (`deapi_mcp/polling_manager.py`): Smart adaptive polling for async jobs
 - **Schemas** (`deapi_mcp/schemas.py`): Pydantic models for type safety
 - **Auth code store** (`deapi_mcp/auth_code_store.py`): single-use OAuth authorization codes, in Redis when `DEAPI_REDIS_HOST` is set (so any replica can finish a login), otherwise in process memory
@@ -390,7 +390,8 @@ With internal webhooks on, every job the server submits carries its own receiver
 mcp-server-deapi/
 ├── deapi_mcp/
 │   ├── server_remote.py       # Streamable-HTTP MCP server
-│   ├── deapi_client.py        # HTTP client with auth forwarding
+│   ├── deapi_client.py        # deAPI SDK client per tool call
+│   ├── api_errors.py          # SDK errors worded for the agent
 │   ├── polling_manager.py     # Smart adaptive polling logic
 │   ├── schemas.py             # Pydantic models
 │   ├── config.py              # Configuration management
@@ -401,11 +402,11 @@ mcp-server-deapi/
 │   ├── oauth_clients.py       # Public clients: DCR and Client ID Metadata Documents
 │   ├── consent.py             # Sign-in screen at /authorize
 │   ├── auth_code_store.py     # OAuth authorization codes (Redis or in-memory)
-│   ├── middleware.py          # Per-account model cache, enriched tool descriptions
+│   ├── middleware.py          # Model cards of a call, enriched tool descriptions
 │   ├── landing.py             # Setup page at /
 │   ├── icons.py               # deAPI icon served to clients
 │   ├── client_icons.py        # Client pictures on the sign-in screen
-│   ├── utils.py               # Shared helpers (form_bool, ...)
+│   ├── utils.py               # Shared helpers (uploads, safe URL fetch, ...)
 │   ├── observability.py       # Per-call outcome, injectable metrics sinks
 │   ├── webhooks.py            # Internal completion-webhook receiver
 │   └── tools/                 # Tool implementations
