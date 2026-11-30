@@ -168,12 +168,12 @@ class TestTranscriptShapes:
         """Without include_ts the API collapses ts_level to 'segment' and returns none at all."""
         from deapi_mcp.tools.audio import audio_transcription
 
-        with tool_env("audio", WHISPER_CT2) as client:
+        with api_env("audio", WHISPER_CT2) as api:
             await audio_transcription(
                 audio=B64_AUDIO, include_ts=False, ts_level="word", model="WhisperLargeV3Ct2"
             )
 
-        sent = client.submit_job.call_args.kwargs["data"]
+        sent = api.fields("audio/transcriptions")
         assert sent["ts_level"] == "word"
         assert sent["include_ts"] == "1"
 
@@ -215,10 +215,10 @@ class TestSpeech:
         """The speech endpoint checks the voice against that language's own list."""
         from deapi_mcp.tools.audio import text_to_audio
 
-        with tool_env("audio", KOKORO) as client:
+        with api_env("audio", KOKORO) as api:
             await text_to_audio(text="Bonjour tout le monde", model="Kokoro", lang="fr-fr")
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = api.fields("audio/speech")
         assert sent["lang"] == "fr-fr"
         assert sent["voice"] == "ff_siwis"
         assert "return_result_in_response" not in sent  # not a TTS field
@@ -226,10 +226,10 @@ class TestSpeech:
     async def test_default_voice_kept_when_the_language_has_it(self):
         from deapi_mcp.tools.audio import text_to_audio
 
-        with tool_env("audio", KOKORO) as client:
+        with api_env("audio", KOKORO) as api:
             await text_to_audio(text="Hello there", model="Kokoro")
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = api.fields("audio/speech")
         assert (sent["lang"], sent["voice"]) == ("en-us", "af_alloy")
 
     async def test_card_is_loaded_before_the_mode_is_read(self):
@@ -245,15 +245,15 @@ class TestSpeech:
     async def test_music_takes_pinned_steps_and_guidance_from_the_card(self):
         from deapi_mcp.tools.audio import text_to_music
 
-        with tool_env("audio", ACESTEP) as client:
+        with api_env("audio", ACESTEP) as api:
             out = await text_to_music(
                 caption="lofi beat", model=ACESTEP.slug, lyrics="[Instrumental]", duration=30
             )
 
         assert out["success"] is True
-        sent = client.submit_job.call_args.kwargs["data"]
-        assert sent["inference_steps"] == "8"
-        assert sent["guidance_scale"] == "1"
+        sent = api.fields("audio/music")
+        assert sent["inference_steps"] == 8
+        assert sent["guidance_scale"] == 1
         assert sent["format"] == "mp3"
 
     async def test_music_price_sends_both_required_fields(self):

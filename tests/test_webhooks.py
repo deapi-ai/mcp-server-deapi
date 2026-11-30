@@ -9,7 +9,7 @@ the fields cannot drift from each other or from the API's rules.
 """
 
 import inspect
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -147,40 +147,6 @@ class TestEveryGenerationToolForwardsWebhooks:
         fields = job.get("json") or job.get("form") or job.get("multipart")
         assert fields["webhook_url"] == URL
         assert fields["webhook_secret"] == SECRET
-
-    @pytest.mark.asyncio
-    async def test_multipart_tool_forwards_to_client(self):
-        client = AsyncMock()
-        client.__aenter__ = AsyncMock(return_value=client)
-        client.__aexit__ = AsyncMock(return_value=False)
-        job = MagicMock()
-        job.data.request_id = "job-1"
-        client.submit_job = AsyncMock(return_value=job)
-        poll = MagicMock()
-        poll.success = True
-        poll.result = "text"
-        poll.result_url = None
-        poll.metadata = {}
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=poll)
-
-        with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=client),
-            patch("deapi_mcp.tools.audio.PollingManager", return_value=polling),
-            patch(
-                "deapi_mcp.tools.audio.prepare_audio_upload_async",
-                AsyncMock(return_value=("source_file", ("a.mp3", b"x", "audio/mpeg"))),
-            ),
-        ):
-            from deapi_mcp.tools.audio import audio_transcription
-
-            await audio_transcription(
-                audio="data:audio/mp3;base64,AA", include_ts=True, webhook_url=URL
-            )
-
-        kwargs = client.submit_job.call_args.kwargs
-        assert kwargs["webhook_url"] == URL
-        assert kwargs["webhook_secret"] is None
 
     @pytest.mark.asyncio
     async def test_invalid_webhook_is_a_clean_tool_error(self):

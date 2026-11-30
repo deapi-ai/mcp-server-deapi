@@ -6,9 +6,9 @@ from deapi_sdk import form_bool
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
-from ..middleware import ensure_model_cache, get_cached_model
+from ..middleware import ensure_model_cache
 from ..polling_manager import PollingManager
-from ..utils import prepare_audio_upload_async, prepare_video_upload_async
+from ..utils import prepare_audio_upload_async, prepare_video_upload_async, sdk_file
 from ._price_helpers import _to_number, get_model_defaults, get_model_features, get_model_limits
 from ._responses import (
     build_job_response,
@@ -53,36 +53,6 @@ _LANG_HELP = (
 )
 
 
-def _add_transcription_params(
-    form_data: dict[str, Any],
-    ts_level: Optional[str] = None,
-    diarize: Optional[bool] = None,
-    lang: Optional[str] = None,
-    include_metadata: Optional[bool] = None,
-) -> dict[str, Any]:
-    """Add the optional transcription controls to a form payload.
-
-    Each is omitted when unset so the API applies its own default, and each is
-    supported only by some models — `ts_level='word'` and `diarize` in
-    particular are rejected by models that do not declare them in
-    `info.limits.timestamp_levels`.
-
-    A `ts_level` only means something with timestamps on: without `include_ts`
-    the API silently collapses it back to 'segment' and returns no timestamps
-    at all, so asking for a level turns them on.
-    """
-    if ts_level:
-        form_data["ts_level"] = ts_level
-        form_data["include_ts"] = form_bool(True)
-    if diarize is not None:
-        form_data["diarize"] = form_bool(diarize)
-    if lang:
-        form_data["lang"] = lang
-    if include_metadata is not None:
-        form_data["include_metadata"] = form_bool(include_metadata)
-    return form_data
-
-
 def _pinned_limit(model_slug: str, key: str) -> Any:
     """The value a model fixes a knob at (`min_<key>` == `max_<key>`), else None.
 
@@ -94,42 +64,21 @@ def _pinned_limit(model_slug: str, key: str) -> Any:
     return _to_number(lo) if lo is not None and str(lo) == str(hi) else None
 
 
-def _tts_defaults(model_slug: str, lang: Optional[str] = None) -> dict[str, Any]:
-    """Voice, language and format defaults from the model's own card.
+def _voice_outside_custom_mode(
+    model_slug: str, mode: Optional[str], voice: Optional[str]
+) -> Optional[str]:
+    """The voice to send when the caller gave none, outside the custom-voice mode.
 
-    These differ per model in ways a fixed default cannot satisfy: Kokoro
-    speaks "en-us" while the Qwen3 models want "English", and every current
-    TTS model emits mp3 only. A hardcoded lang/format sent the wrong value to
-    at least one model in every case, which the API rejected with a 422.
-
-    The voice has to belong to the language: the API checks it against that
-    language's own voice list, so Kokoro's default 'af_alloy' is a 422 with
-    lang='fr-fr'. Given a `lang`, the card default is kept only when that
-    language offers it, otherwise the language's first voice is used.
+    In custom-voice mode the SDK picks the card's voice of the requested language. A
+    voice-clone or voice-design model has no voice list, but its card still names a
+    default voice, which this server has always sent with such a request.
     """
-    defaults = get_model_defaults(model_slug)
-    card = get_cached_model(model_slug)
-    languages = card.languages if card and card.languages else []
-
-    # When the card's defaults are silent, the first listed language and its
-    # first voice are at least values the model is known to accept.
-    resolved_lang = lang or defaults.get("lang") or (languages[0].slug if languages else None)
-    language = next((entry for entry in languages if entry.slug == resolved_lang), None)
-    if language is None and languages and not lang:
-        language = languages[0]
-    voices = [v.slug for v in language.voices] if language else []
-
-    voice = defaults.get("voice")
-    if voices and voice not in voices:
-        voice = voices[0]
-
-    return {
-        "voice": voice or (voices[0] if voices else None),
-        "lang": resolved_lang,
-        "format": defaults.get("format"),
-        "speed": _to_number(defaults.get("speed")),
-        "sample_rate": _to_number(defaults.get("sample_rate")),
-    }
+    # TODO(sdk): audio.synthesize() sends no voice outside custom_voice mode; the card's
+    # default is kept here until it is confirmed the API never needs it there.
+    if voice is not None or mode in (None, "custom_voice"):
+        return voice
+    default = get_model_defaults(model_slug).get("voice")
+    return default if isinstance(default, str) and default else None
 
 
 def _music_format_default(model_slug: str) -> str:
@@ -207,27 +156,24 @@ async def audio_transcription(
     try:
         client = get_client()
         async with client:
-            # Prepare audio file for multipart upload
-            field_name, file_tuple = await prepare_audio_upload_async(audio, "source_file")
+            upload = await prepare_audio_upload_async(audio, "source_file")
 
-            # Prepare form data (non-file parameters)
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang)
-
-            job_response = await client.submit_job(
-                endpoint="audio/transcriptions",
-                data=form_data,
-                files={field_name: file_tuple},
+            job_id = await client.submit(
+                lambda webhook: client.sdk.transcription.create(
+                    source_file=sdk_file(upload),
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
 
@@ -532,55 +478,37 @@ async def text_to_audio(
     try:
         client = get_client()
         async with client:
-            # Mode, lang and voice all come from the card; a cold cache (first call
-            # after a restart) would send Kokoro's lang to a Qwen3 model.
+            # The mode comes from the card's features (each model implements one and
+            # refuses the others); voice, lang, format, speed and sample rate unset here
+            # the SDK fills from the card, with a voice the language offers. A cold
+            # cache (first call after a restart) would read no card.
             await ensure_model_cache(model=model)
+            # ref_audio is a file upload, so the SDK sends the request as multipart.
+            reference = (
+                sdk_file(await prepare_audio_upload_async(ref_audio, field_name="ref_audio"))
+                if ref_audio
+                else None
+            )
             resolved_mode = mode or _resolve_tts_mode(model)
-
-            card = _tts_defaults(model, lang)
-            request_data = {
-                "text": text,
-                "model": model,
-                "voice": voice if voice is not None else card["voice"],
-                "lang": lang if lang is not None else (card["lang"] or "en-us"),
-                "speed": speed if speed is not None else (card["speed"] or 1.0),
-                "format": audio_format if audio_format is not None else (card["format"] or "mp3"),
-                "sample_rate": (
-                    sample_rate if sample_rate is not None else (card["sample_rate"] or 24000)
+            job_id = await client.submit(
+                lambda webhook: client.sdk.audio.synthesize(
+                    text=text,
+                    model=model,
+                    mode=resolved_mode,
+                    voice=_voice_outside_custom_mode(model, resolved_mode, voice),
+                    lang=lang,
+                    speed=speed,
+                    format=audio_format,
+                    sample_rate=sample_rate,
+                    ref_audio=reference,
+                    ref_text=ref_text or None,
+                    instruct=instruct or None,
+                    **webhook,
                 ),
-            }
-            if resolved_mode:
-                request_data["mode"] = resolved_mode
-            if ref_text:
-                request_data["ref_text"] = ref_text
-            if instruct:
-                request_data["instruct"] = instruct
-
-            if ref_audio:
-                # ref_audio is a file upload, so the whole request has to become
-                # multipart; JSON cannot carry it.
-                field_name, file_tuple = await prepare_audio_upload_async(
-                    ref_audio, field_name="ref_audio"
-                )
-                form_data = {
-                    key: form_bool(value) if isinstance(value, bool) else str(value)
-                    for key, value in request_data.items()
-                }
-                job_response = await client.submit_job(
-                    endpoint="audio/speech",
-                    data=form_data,
-                    files={field_name: file_tuple},
-                    webhook_url=webhook_url,
-                    webhook_secret=webhook_secret,
-                )
-            else:
-                job_response = await client.submit_job(
-                    endpoint="audio/speech",
-                    json_data=request_data,
-                    webhook_url=webhook_url,
-                    webhook_secret=webhook_secret,
-                )
-            job_id = job_response.data.request_id
+                webhook_url=webhook_url,
+                webhook_secret=webhook_secret,
+                model=model,
+            )
 
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
@@ -658,13 +586,14 @@ async def text_to_audio_price(
             # sample rate unset here the SDK fills from the card (a voice the language
             # offers). A cold cache (first call after a restart) would read no card.
             await ensure_model_cache(model=model)
+            resolved_mode = mode or _resolve_tts_mode(model)
             price = await client.quote(
                 lambda: client.sdk.audio.synthesize_price(
                     model=model,
                     text=text,
                     count_text=count_text,
-                    mode=mode or _resolve_tts_mode(model),
-                    voice=voice,
+                    mode=resolved_mode,
+                    voice=_voice_outside_custom_mode(model, resolved_mode, voice),
                     lang=lang,
                     speed=speed,
                     format=audio_format,
@@ -731,26 +660,24 @@ async def video_file_transcription(
     try:
         client = get_client()
         async with client:
-            # v2 unified transcription endpoint takes the video as a multipart file upload
-            field_name, file_tuple = await prepare_video_upload_async(video, "source_file")
+            upload = await prepare_video_upload_async(video, "source_file")
 
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang)
-
-            job_response = await client.submit_job(
-                endpoint="audio/transcriptions",
-                data=form_data,
-                files={field_name: file_tuple},
+            job_id = await client.submit(
+                lambda webhook: client.sdk.transcription.create(
+                    source_file=sdk_file(upload),
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion using audio job type (same processing)
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
 
@@ -860,23 +787,23 @@ async def video_url_transcription(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "source_url": video_url,
-                "include_ts": form_bool(include_ts),
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang, include_metadata)
-
-            job_response = await client.submit_job(
-                endpoint="audio/transcriptions",
-                data=form_data,
+            job_id = await client.submit(
+                lambda webhook: client.sdk.transcription.create(
+                    source_url=video_url,
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    include_metadata=include_metadata,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion using audio job type (same processing)
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
 
@@ -1060,12 +987,10 @@ async def text_to_music(
     try:
         client = get_client()
         async with client:
-            # The API requires `format` and accepts only what the card lists
-            # under info.limits.output_formats; every current music model is
-            # mp3-only, so a fixed default would fail on all of them.
+            # Both are required by the API; every current model pins them and
+            # publishes only the range, not a default. The format the API accepts is
+            # what the card lists under info.limits.output_formats.
             await ensure_model_cache(model=model)
-            # Both are required by the API; every current model pins them
-            # and publishes only the range, not a default.
             if inference_steps is None:
                 inference_steps = _pinned_limit(model, "steps")
             if guidance_scale is None:
@@ -1074,41 +999,33 @@ async def text_to_music(
                 return input_error_response(
                     "inference_steps and guidance_scale are required for this model: it does not fix them (see its limits in the model list)."
                 )
-            form_data = {
-                "caption": caption,
-                "model": model,
-                "lyrics": lyrics,
-                "duration": str(duration),
-                "inference_steps": str(inference_steps),
-                "guidance_scale": str(guidance_scale),
-                "seed": str(seed),
-                "format": audio_format or _music_format_default(model),
-            }
-
-            if bpm is not None:
-                form_data["bpm"] = str(bpm)
-            if keyscale is not None:
-                form_data["keyscale"] = keyscale
-            if timesignature is not None:
-                form_data["timesignature"] = str(timesignature)
-            if vocal_language is not None:
-                form_data["vocal_language"] = vocal_language
-
-            files = {}
-            if reference_audio:
-                field_name, file_tuple = await prepare_audio_upload_async(
-                    reference_audio, "reference_audio"
-                )
-                files[field_name] = file_tuple
-
-            job_response = await client.submit_job(
-                endpoint="audio/music",
-                data=form_data,
-                files=files if files else None,
+            # A reference_audio makes the SDK send the request as multipart.
+            reference = (
+                sdk_file(await prepare_audio_upload_async(reference_audio, "reference_audio"))
+                if reference_audio
+                else None
+            )
+            job_id = await client.submit(
+                lambda webhook: client.sdk.audio.compose(
+                    caption=caption,
+                    model=model,
+                    lyrics=lyrics,
+                    duration=duration,
+                    inference_steps=inference_steps,
+                    guidance_scale=guidance_scale,
+                    seed=seed,
+                    format=audio_format or _music_format_default(model),
+                    bpm=bpm,
+                    keyscale=keyscale,
+                    timesignature=timesignature,
+                    vocal_language=vocal_language,
+                    reference_audio=reference,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
@@ -1221,23 +1138,23 @@ async def audio_url_transcription(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "source_url": audio_url,
-                "include_ts": form_bool(include_ts),
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang, include_metadata)
-
-            job_response = await client.submit_job(
-                endpoint="audio/transcriptions",
-                data=form_data,
+            job_id = await client.submit(
+                lambda webhook: client.sdk.transcription.create(
+                    source_url=audio_url,
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    include_metadata=include_metadata,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion using audio job type
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
 

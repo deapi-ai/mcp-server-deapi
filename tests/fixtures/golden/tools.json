@@ -256,10 +256,10 @@
  "audio_url_transcription": {
   "requests": [
    {
-    "form": {
-     "include_ts": "0",
+    "json": {
+     "include_ts": false,
      "model": "WhisperLargeV3Ct2",
-     "return_result_in_response": "1",
+     "return_result_in_response": true,
      "source_url": "https://example.com/a.mp3"
     },
     "method": "POST",
@@ -4346,15 +4346,15 @@
     }
    },
    {
-    "form": {
+    "json": {
      "caption": "calm piano",
-     "duration": "30",
+     "duration": 30,
      "format": "mp3",
-     "guidance_scale": "1",
-     "inference_steps": "8",
+     "guidance_scale": 1,
+     "inference_steps": 8,
      "lyrics": "[Instrumental]",
      "model": "AceStep_1_5_XL_Turbo_INT8",
-     "seed": "-1"
+     "seed": -1
     },
     "method": "POST",
     "path": "audio/music"
@@ -4785,11 +4785,11 @@
  "video_url_transcription": {
   "requests": [
    {
-    "form": {
-     "include_metadata": "1",
-     "include_ts": "0",
+    "json": {
+     "include_metadata": true,
+     "include_ts": false,
      "model": "WhisperLargeV3Ct2",
-     "return_result_in_response": "1",
+     "return_result_in_response": true,
      "source_url": "https://example.com/v.mp4"
     },
     "method": "POST",

@@ -6,10 +6,11 @@ Verifies:
 """
 
 import base64
-import io
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
+from tests.golden_harness import FakeDeapi, fake_deapi
 
 # =============================================================================
 # Helpers
@@ -43,6 +44,9 @@ def make_mock_client():
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
 
+    # A submitted job (DeapiClient.submit returns its id)
+    client.submit = AsyncMock(return_value="test-job-id-123")
+
     # Mock submit_job response
     job_response = MagicMock()
     job_response.data.request_id = "test-job-id-123"
@@ -75,13 +79,13 @@ class TestAudioTranscriptionBugFix:
 
     @pytest.mark.asyncio
     async def test_sends_multipart_not_json(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import audio_transcription
@@ -93,27 +97,24 @@ class TestAudioTranscriptionBugFix:
             )
 
         assert result["success"] is True
-        assert result["job_id"] == "test-job-id-123"
+        assert result["job_id"] == "job-1"
 
         # THE KEY ASSERTION: must use data= and files=, NOT json_data=
-        call_kwargs = mock_client.submit_job.call_args
-        assert call_kwargs.kwargs.get("endpoint") == "audio/transcriptions"
-        assert "data" in call_kwargs.kwargs, "Must use 'data' param (multipart form)"
-        assert "files" in call_kwargs.kwargs, "Must use 'files' param (multipart file)"
-        assert (
-            "json_data" not in call_kwargs.kwargs or call_kwargs.kwargs["json_data"] is None
-        ), "Must NOT use json_data (was the bug)"
+        sent = api.last("audio/transcriptions")
+        assert "multipart" in sent, "Must be a multipart form"
+        assert sent["files"], "Must carry the audio as a file part"
+        assert "json" not in sent, "Must NOT be JSON (was the bug)"
 
     @pytest.mark.asyncio
     async def test_form_data_boolean_serialization(self):
         """Verify booleans are serialized as lowercase strings in form data."""
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import audio_transcription
@@ -124,8 +125,7 @@ class TestAudioTranscriptionBugFix:
                 return_result_in_response=True,
             )
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        form_data = call_kwargs["data"]
+        form_data = api.fields("audio/transcriptions")
         # "1"/"0" is the only spelling the API's form validation accepts for a boolean field.
         assert form_data["include_ts"] == "0"
         assert form_data["return_result_in_response"] == "1"
@@ -133,26 +133,23 @@ class TestAudioTranscriptionBugFix:
     @pytest.mark.asyncio
     async def test_files_contain_source_file_field(self):
         """Verify the audio file is sent under the v2 'source_file' field name."""
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import audio_transcription
 
             await audio_transcription(audio=make_base64_audio(), include_ts=True)
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        files = call_kwargs["files"]
-        assert "source_file" in files
-        filename, file_obj, mime_type = files["source_file"]
-        assert filename == "audio.mp3"
-        assert mime_type == "audio/mpeg"
-        assert isinstance(file_obj, io.BytesIO)
+        (part,) = api.files("audio/transcriptions")
+        assert part["field"] == "source_file"
+        assert part["filename"] == "audio.mp3"
+        assert part["content_type"] == "audio/mpeg"
 
 
 # =============================================================================
@@ -507,13 +504,13 @@ class TestErrorHandling:
 class TestTextToMusic:
     @pytest.mark.asyncio
     async def test_sends_multipart_to_correct_endpoint(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -531,19 +528,17 @@ class TestTextToMusic:
 
         assert result["success"] is True
         assert result["result_url"] == "https://result.url/file"
-        assert result["job_id"] == "test-job-id-123"
+        assert result["job_id"] == "job-1"
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["endpoint"] == "audio/music"
-        assert "data" in call_kwargs
-        form_data = call_kwargs["data"]
+        # Without a reference_audio there is no file, so the SDK sends JSON.
+        form_data = api.last("audio/music")["json"]
         assert form_data["caption"] == "upbeat pop song"
         assert form_data["model"] == "test-music-model"
         assert form_data["lyrics"] == "La la la"
-        assert form_data["duration"] == "30"
-        assert form_data["inference_steps"] == "32"
-        assert form_data["guidance_scale"] == "3.5"
-        assert form_data["seed"] == "42"
+        assert form_data["duration"] == 30
+        assert form_data["inference_steps"] == 32
+        assert form_data["guidance_scale"] == 3.5
+        assert form_data["seed"] == 42
         assert form_data["format"] == "wav"
 
     @pytest.mark.asyncio
@@ -558,12 +553,12 @@ class TestTextToMusic:
     )
     async def test_format_defaults_from_card(self, defaults, limits, expected):
         """Every AceStep model is mp3-only; a fixed 'wav' default failed on all of them."""
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=make_mock_poll_result())
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
             patch("deapi_mcp.tools.audio.ensure_model_cache", new=AsyncMock()),
             patch("deapi_mcp.tools.audio.get_model_defaults", return_value=defaults),
@@ -580,17 +575,17 @@ class TestTextToMusic:
                 guidance_scale=3.0,
             )
 
-        assert mock_client.submit_job.call_args.kwargs["data"]["format"] == expected
+        assert api.fields("audio/music")["format"] == expected
 
     @pytest.mark.asyncio
     async def test_optional_params_included_when_set(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -608,21 +603,21 @@ class TestTextToMusic:
                 vocal_language="en",
             )
 
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
-        assert form_data["bpm"] == "120"
+        form_data = api.fields("audio/music")
+        assert form_data["bpm"] == 120
         assert form_data["keyscale"] == "C major"
-        assert form_data["timesignature"] == "4"
+        assert form_data["timesignature"] == 4
         assert form_data["vocal_language"] == "en"
 
     @pytest.mark.asyncio
     async def test_optional_params_omitted_when_none(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -636,7 +631,7 @@ class TestTextToMusic:
                 guidance_scale=0.0,
             )
 
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
+        form_data = api.fields("audio/music")
         assert "bpm" not in form_data
         assert "keyscale" not in form_data
         assert "timesignature" not in form_data
@@ -644,13 +639,13 @@ class TestTextToMusic:
 
     @pytest.mark.asyncio
     async def test_no_files_when_no_reference_audio(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -664,19 +659,18 @@ class TestTextToMusic:
                 guidance_scale=0.0,
             )
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        # files should be None when no reference_audio
-        assert call_kwargs.get("files") is None
+        # no file part (and so a JSON body) when no reference_audio
+        assert "files" not in api.last("audio/music")
 
     @pytest.mark.asyncio
     async def test_reference_audio_sent_as_file(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -691,13 +685,11 @@ class TestTextToMusic:
                 reference_audio=make_base64_audio(),
             )
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["files"] is not None
-        assert "reference_audio" in call_kwargs["files"]
+        assert [f["field"] for f in api.files("audio/music")] == ["reference_audio"]
 
     @pytest.mark.asyncio
     async def test_uses_audio_polling_type(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling_cls = MagicMock()
         mock_polling_instance = MagicMock()
@@ -705,7 +697,7 @@ class TestTextToMusic:
         mock_polling_cls.return_value = mock_polling_instance
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", mock_polling_cls),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -719,7 +711,7 @@ class TestTextToMusic:
                 guidance_scale=0.0,
             )
 
-        mock_polling_cls.assert_called_once_with(mock_client, job_type="audio")
+        assert mock_polling_cls.call_args.kwargs == {"job_type": "audio"}
 
 
 class TestTextToMusicPrice:

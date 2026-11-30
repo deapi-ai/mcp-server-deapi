@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from deapi_mcp.schemas import JobStatus, JobStatusData, JobStatusResponse
-from tests.golden_harness import fake_deapi
+from tests.golden_harness import FakeDeapi, fake_deapi
 
 
 def make_client():
@@ -40,11 +40,12 @@ def make_poll(success=True, result="text", result_url=None):
     return r
 
 
-def patched_audio(client, poll=None):
+def patched_audio(api, poll=None):
+    """Run an audio tool against the fake deAPI `api`, its polling stubbed."""
     polling = MagicMock()
     polling.poll_until_complete = AsyncMock(return_value=poll or make_poll())
     return (
-        patch("deapi_mcp.tools.audio.get_client", return_value=client),
+        fake_deapi(api.token, fake=api),
         patch("deapi_mcp.tools.audio.PollingManager", return_value=polling),
     )
 
@@ -59,8 +60,8 @@ class TestTtsMode:
     @pytest.mark.asyncio
     async def test_mode_derived_from_model_card(self):
         """VoiceClone models 422 without mode; the card says which mode to send."""
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -73,13 +74,13 @@ class TestTtsMode:
 
             await text_to_audio(text="hi", model="Qwen3_TTS_12Hz_1_7B_Base", voice="x")
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = api.fields("audio/speech")
         assert sent["mode"] == "voice_clone"
 
     @pytest.mark.asyncio
     async def test_explicit_mode_wins_over_card(self):
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -92,13 +93,13 @@ class TestTtsMode:
 
             await text_to_audio(text="hi", model="m", voice="x", mode="voice_design")
 
-        assert client.submit_job.call_args.kwargs["json_data"]["mode"] == "voice_design"
+        assert api.fields("audio/speech")["mode"] == "voice_design"
 
     @pytest.mark.asyncio
     async def test_zero_string_feature_is_not_treated_as_enabled(self):
         """Feature flags arrive as strings; "0" is truthy in Python."""
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -111,13 +112,13 @@ class TestTtsMode:
 
             await text_to_audio(text="hi", model="Kokoro", voice="af_sky")
 
-        assert client.submit_job.call_args.kwargs["json_data"]["mode"] == "custom_voice"
+        assert api.fields("audio/speech")["mode"] == "custom_voice"
 
     @pytest.mark.asyncio
     async def test_ref_audio_switches_to_multipart(self):
         """ref_audio is a file upload, so JSON cannot carry the request."""
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -136,10 +137,9 @@ class TestTtsMode:
                 text="hi", model="m", voice="x", ref_audio="data:audio/mp3;base64,AA", ref_text="hi"
             )
 
-        kwargs = client.submit_job.call_args.kwargs
-        assert "files" in kwargs, "ref_audio requires multipart"
-        assert kwargs["data"]["mode"] == "voice_clone"
-        assert kwargs["data"]["ref_text"] == "hi"
+        assert api.files("audio/speech"), "ref_audio requires multipart"
+        assert api.fields("audio/speech")["mode"] == "voice_clone"
+        assert api.fields("audio/speech")["ref_text"] == "hi"
 
 
 # =============================================================================
@@ -232,8 +232,8 @@ class TestTranscriptionParameters:
 
     @pytest.mark.asyncio
     async def test_ts_level_and_diarize_are_sent(self):
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -252,7 +252,7 @@ class TestTranscriptionParameters:
                 lang="pl",
             )
 
-        sent = client.submit_job.call_args.kwargs["data"]
+        sent = api.fields("audio/transcriptions")
         assert sent["ts_level"] == "word"
         assert sent["diarize"] == "1"
         assert sent["lang"] == "pl"
@@ -475,9 +475,9 @@ class TestTtsLanguagesAndVoices:
         )
         assert "langs" not in _format_model_info(card)
 
-    def test_tts_defaults_come_from_card(self):
+    async def test_tts_defaults_come_from_card(self):
         """Hardcoded 'en-us'/'flac' 422'd on every model; the card knows the right values."""
-        from deapi_mcp.tools import audio
+        from deapi_mcp.tools.audio import text_to_audio
 
         card = make_tts_card(
             "Qwen3_TTS_12Hz_1_7B_CustomVoice",
@@ -488,6 +488,7 @@ class TestTtsLanguagesAndVoices:
                     "voices": [{"name": "Vivian", "slug": "Vivian"}],
                 }
             ],
+            features={"supports_custom_voice": True},
             defaults={
                 "lang": "English",
                 "voice": "Vivian",
@@ -496,12 +497,11 @@ class TestTtsLanguagesAndVoices:
                 "sample_rate": 24000,
             },
         )
-        with (
-            patch("deapi_mcp.tools.audio.get_cached_model", return_value=card),
-            patch("deapi_mcp.tools.audio.get_model_defaults", return_value=card.info["defaults"]),
-        ):
-            d = audio._tts_defaults("Qwen3_TTS_12Hz_1_7B_CustomVoice")
-        assert d == {
+        with card_api("audio", card) as api:
+            await text_to_audio(text="hi", model=card.slug)
+
+        sent = api.fields("audio/speech")
+        assert {k: sent[k] for k in ("voice", "lang", "format", "speed", "sample_rate")} == {
             "voice": "Vivian",
             "lang": "English",
             "format": "mp3",
@@ -509,42 +509,11 @@ class TestTtsLanguagesAndVoices:
             "sample_rate": 24000,
         }
 
-    def test_tts_defaults_fall_back_to_first_language_and_voice(self):
-        from deapi_mcp.tools import audio
-
-        card = make_tts_card(
-            "X", [{"name": "Polish", "slug": "pl", "voices": [{"name": "Ala", "slug": "pf_ala"}]}]
-        )
-        with (
-            patch("deapi_mcp.tools.audio.get_cached_model", return_value=card),
-            patch("deapi_mcp.tools.audio.get_model_defaults", return_value={}),
-        ):
-            d = audio._tts_defaults("X")
-        assert d["lang"] == "pl"
-        assert d["voice"] == "pf_ala"
-
-    @pytest.mark.asyncio
     async def test_text_to_audio_price_uses_card_defaults_when_unset(self, fake_api):
         """Kokoro emits mp3 only; the old hardcoded 'flac' default was a guaranteed 422."""
         from deapi_mcp.tools import audio
 
-        card = make_tts_card(
-            "Kokoro",
-            [
-                {
-                    "name": "English (US)",
-                    "slug": "en-us",
-                    "voices": [{"name": "Alloy", "slug": "af_alloy"}],
-                }
-            ],
-            defaults={"lang": "en-us", "voice": "af_alloy", "format": "mp3"},
-        )
-        with (
-            patch("deapi_mcp.tools.audio.get_cached_model", return_value=card),
-            patch("deapi_mcp.tools.audio.get_model_defaults", return_value=card.info["defaults"]),
-            patch("deapi_mcp.tools.audio.get_model_features", return_value={}),
-        ):
-            await audio.text_to_audio_price(text="hi", model="Kokoro")
+        await audio.text_to_audio_price(text="hi", model="Kokoro")
 
         sent = fake_api.fields("audio/speech/price")
         assert sent["format"] == "mp3"

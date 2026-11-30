@@ -301,15 +301,18 @@ def fake_deapi(
     token: str,
     errors: Optional[Dict[str, List[tuple[int, Any, Dict[str, str]]]]] = None,
     catalogue: Optional[List[Dict[str, Any]]] = None,
+    fake: Optional[FakeDeapi] = None,
 ) -> Iterator[FakeDeapi]:
     """Install a FakeDeapi as the shared pool, with ``token`` as the caller's key.
 
-    Retry sleeps are skipped, so a rate-limit scenario records its retries at once.
+    ``fake``: install this FakeDeapi instead of a new one. Retry sleeps are skipped, so a
+    rate-limit scenario records its retries at once.
     """
     from deapi_mcp import deapi_client
     from deapi_mcp.auth import current_deapi_token
 
-    fake = FakeDeapi(token, catalogue=catalogue, errors=errors)
+    if fake is None:
+        fake = FakeDeapi(token, catalogue=catalogue, errors=errors)
     previous = deapi_client._shared_http
     deapi_client._shared_http = httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
     reset = current_deapi_token.set(token)
