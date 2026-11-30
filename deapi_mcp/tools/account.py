@@ -14,16 +14,21 @@ where that is acceptable.
 
 from typing import Annotated, Any, Awaitable, Callable, Literal, Optional
 
+from deapi_sdk import (
+    InsufficientPermissionsError,
+    IpNotAllowedError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from pydantic import Field
 
 from ..config import settings
-from ..deapi_client import (
-    FORBIDDEN_INSUFFICIENT_PERMISSIONS,
-    FORBIDDEN_IP_NOT_ALLOWED,
-    KEYS_DASHBOARD_URL,
-    DeapiAPIError,
-    get_client,
-)
+from ..deapi_client import KEYS_DASHBOARD_URL, DeapiAPIError, get_client
+
+# TODO(sdk): client.account and client.keys parse the answers into typed models that
+# coerce values (amounts to float, ids to int, a null ip_whitelist to []) and rename
+# `from`; these tools return the API's own fields as sent, so they read the raw answer
+# through client.request() until the typed models can hand it back unchanged.
 
 USAGE_DASHBOARD_URL = "https://app.deapi.ai"
 
@@ -48,7 +53,7 @@ MANAGEMENT_OFF = (
 def _error(exc: DeapiAPIError) -> dict[str, Any]:
     """The answer for a refused call. A 403 is told apart by its code: the key's role, its
     IP allowlist, or (no code) a suspended account, which no other key fixes."""
-    if exc.status_code == 403 and exc.code == FORBIDDEN_INSUFFICIENT_PERMISSIONS:
+    if isinstance(exc.cause, InsufficientPermissionsError):
         return {
             "success": False,
             "error": (
@@ -58,11 +63,11 @@ def _error(exc: DeapiAPIError) -> dict[str, Any]:
             ),
             "action_url": KEYS_DASHBOARD_URL,
         }
-    if exc.status_code == 403 and exc.code == FORBIDDEN_IP_NOT_ALLOWED:
+    if isinstance(exc.cause, IpNotAllowedError):
         return {"success": False, "error": str(exc), "action_url": KEYS_DASHBOARD_URL}
-    if exc.status_code == 403:
+    if isinstance(exc.cause, PermissionDeniedError):
         return {"success": False, "error": str(exc)}
-    if exc.status_code == 404:
+    if isinstance(exc.cause, NotFoundError):
         return {"success": False, "error": "Not found: no such key on this account."}
     return {"success": False, "error": f"API error: {exc}"}
 
@@ -82,7 +87,7 @@ def _page_params(page: Optional[int], limit: Optional[int]) -> Optional[dict[str
 async def _get(endpoint: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     client = get_client()
     async with client:
-        return await client._request("GET", endpoint, params=params)
+        return await client.request("GET", endpoint, params=params)
 
 
 def _data(response: dict[str, Any]) -> Any:
@@ -237,7 +242,7 @@ async def create_api_key(
     try:
         client = get_client()
         async with client:
-            response = await client._request(
+            response = await client.request(
                 "POST",
                 "keys",
                 json_data={
@@ -279,7 +284,7 @@ async def update_api_key(
     try:
         client = get_client()
         async with client:
-            response = await client._request("PATCH", f"keys/{key_id}", json_data=body)
+            response = await client.request("PATCH", f"keys/{key_id}", json_data=body)
         return {"success": True, "key": _data(response)}
     except DeapiAPIError as e:
         return _error(e)
@@ -296,7 +301,7 @@ async def delete_api_key(key_id: KeyIdField) -> dict[str, Any]:
     try:
         client = get_client()
         async with client:
-            await client._request("DELETE", f"keys/{key_id}")
+            await client.request("DELETE", f"keys/{key_id}")
         return {"success": True, "deleted": key_id}
     except DeapiAPIError as e:
         return _error(e)

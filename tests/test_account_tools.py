@@ -1,25 +1,25 @@
 """Account and API key tools, and the switch that lets MCP change keys."""
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from deapi_mcp.config import settings
-from deapi_mcp.deapi_client import DeapiAPIError
 from deapi_mcp.tools import account
 from deapi_mcp.tools.account import KEYS_DASHBOARD_URL
+from tests.golden_harness import fake_deapi
 
 
 @pytest.fixture
 def api():
-    """A stand-in DeapiClient whose _request the test scripts."""
-    client = MagicMock()
-    client.__aenter__ = AsyncMock(return_value=client)
-    client.__aexit__ = AsyncMock(return_value=False)
-    client._request = AsyncMock(return_value={"data": {"ok": True}})
-    with patch("deapi_mcp.tools.account.get_client", return_value=client):
-        yield client
+    """A fake deAPI (tests/golden_harness.py); script an answer with ``answer()``."""
+    with fake_deapi("tok-account") as fake:
+        yield fake
+
+
+def answer(api, route, status, body):
+    """Make the next request to ``route`` ("METHOD path") get this answer."""
+    api.errors.setdefault(route, []).append((status, body, {}))
 
 
 @pytest.fixture
@@ -58,13 +58,14 @@ def managing(monkeypatch):
 async def test_reads_call_the_right_endpoint(api, call, endpoint, params):
     result = await call()
     assert result["success"] is True
-    api._request.assert_awaited_once_with("GET", endpoint, params=params)
+    sent = {"method": "GET", "path": endpoint}
+    if params:
+        sent["query"] = {key: str(value) for key, value in params.items()}
+    assert api.requests == [sent]
 
 
 async def test_an_api_key_gets_a_clear_admin_message_and_the_link(api):
-    api._request.side_effect = DeapiAPIError(
-        "Forbidden", status_code=403, response={"code": "insufficient_permissions"}
-    )
+    answer(api, "GET keys", 403, {"message": "Forbidden", "code": "insufficient_permissions"})
     result = await account.list_api_keys()
     assert result["success"] is False
     assert "ADMIN key" in result["error"]
@@ -72,7 +73,6 @@ async def test_an_api_key_gets_a_clear_admin_message_and_the_link(api):
 
 
 async def test_unknown_key_is_not_found(api):
-    api._request.side_effect = DeapiAPIError("Not Found", status_code=404)
     assert "Not found" in (await account.get_api_key(key_id=99))["error"]
 
 
@@ -97,35 +97,38 @@ async def test_management_off_changes_nothing_and_gives_the_link(api, call):
         "action_url": KEYS_DASHBOARD_URL,
         "changed": False,
     }
-    api._request.assert_not_awaited()
+    assert api.requests == []
 
 
 # --- managing, switched on --------------------------------------------------------------------
 
 
 async def test_create_sends_only_the_given_fields_and_warns_about_the_secret(api, managing):
-    api._request.return_value = {"data": {"id": 9, "name": "Cursor", "secret": "s3cr3t"}}
+    answer(api, "POST keys", 200, {"data": {"id": 9, "name": "Cursor", "secret": "example"}})
     result = await account.create_api_key(name="Cursor", spend_limit=5.0, reset_interval="daily")
-    api._request.assert_awaited_once_with(
-        "POST", "keys", json_data={"name": "Cursor", "limit": 5.0, "reset_interval": "daily"}
-    )
-    assert result["success"] is True and result["key"]["secret"] == "s3cr3t"
+    assert api.requests == [
+        {
+            "method": "POST",
+            "path": "keys",
+            "json": {"name": "Cursor", "limit": 5.0, "reset_interval": "daily"},
+        }
+    ]
+    assert result["success"] is True and result["key"]["secret"] == "example"
     assert "only once" in result["note"]
 
 
 async def test_update_sends_a_patch_and_needs_a_field(api, managing):
-    await account.update_api_key(key_id=3, active=False)
-    api._request.assert_awaited_once_with("PATCH", "keys/3", json_data={"active": False})
-    api._request.reset_mock()
-    result = await account.update_api_key(key_id=3)
+    await account.update_api_key(key_id=7, active=False)
+    assert api.requests == [{"method": "PATCH", "path": "keys/7", "json": {"active": False}}]
+    result = await account.update_api_key(key_id=7)
     assert result["success"] is False
-    api._request.assert_not_awaited()
+    assert len(api.requests) == 1
 
 
 async def test_delete_sends_a_delete(api, managing):
-    result = await account.delete_api_key(key_id=3)
-    api._request.assert_awaited_once_with("DELETE", "keys/3")
-    assert result == {"success": True, "deleted": 3}
+    result = await account.delete_api_key(key_id=7)
+    assert api.requests == [{"method": "DELETE", "path": "keys/7"}]
+    assert result == {"success": True, "deleted": 7}
 
 
 # --- registration -----------------------------------------------------------------------------

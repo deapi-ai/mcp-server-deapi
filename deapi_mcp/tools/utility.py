@@ -23,13 +23,14 @@ async def get_balance() -> dict[str, Any]:
     try:
         client = get_client()
         async with client:
-            balance_response = await client.get_balance()
-            balance_data = balance_response.data
-
+            async with client.call(write=False):
+                balance = await client.sdk.balance()
+            # The API may name the currency; the SDK keeps it as an extra field.
+            currency = (balance.model_extra or {}).get("currency")
             return {
                 "success": True,
-                "balance": balance_data.balance,
-                "currency": balance_data.currency or "USD",
+                "balance": balance.balance,
+                "currency": currency or "USD",
             }
 
     except DeapiAPIError as e:
