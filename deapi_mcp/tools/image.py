@@ -1,8 +1,7 @@
 """Image processing tools for deAPI MCP server."""
 
-from typing import Annotated, Any, Dict, Optional
+from typing import Annotated, Any, Optional
 
-from deapi_sdk import form_bool
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
@@ -17,19 +16,6 @@ from ..utils import (
 )
 from ._price_helpers import resolve_from_card
 from ._responses import build_job_response, build_price_response, input_error_response
-
-
-def _lora_form_fields(loras: list[Any]) -> Dict[str, str]:
-    """LoRAs as bracketed multipart keys, which the API reads as an array.
-
-    The edit endpoints validate `loras` as an array (`loras.*.name`,
-    `loras.*.weight`); a JSON string in one form field is a 422.
-    """
-    fields: Dict[str, str] = {}
-    for i, lora in enumerate(loras):
-        fields[f"loras[{i}][name]"] = str(lora["name"])
-        fields[f"loras[{i}][weight]"] = str(lora.get("weight", 1))
-    return fields
 
 
 def _loras(loras: Optional[list[Any]]) -> Optional[list[dict[str, Any]]]:
@@ -142,42 +128,30 @@ async def text_to_image(
     try:
         client = get_client()
         async with client:
-            # Anything unset comes from the model card: the API requires these
-            # fields and validates them against the card, and no fixed number
-            # satisfies every model. The API field is `guidance`;
-            # `guidance_scale` is only this tool's parameter name.
-            await ensure_model_cache(model=model)
-            request_data = {
-                "prompt": prompt,
-                "model": model,
-                **resolve_from_card(
-                    model,
-                    {"width": width, "height": height, "steps": steps, "guidance": guidance_scale},
+            # Unset width, height and steps come from the model card (the SDK fills
+            # them): the API requires these fields and validates them against the
+            # card, and no fixed number satisfies every model. The API field is
+            # `guidance`; `guidance_scale` is only this tool's parameter name.
+            job_id = await client.submit(
+                lambda webhook: client.sdk.images.generate(
+                    prompt=prompt,
+                    model=model,
+                    width=width,
+                    height=height,
+                    steps=steps,
+                    guidance=guidance_scale,
+                    seed=seed,
+                    negative_prompt=negative_prompt or None,
+                    quality=quality or None,
+                    loras=_loras(loras),
+                    enhance_prompt=enhance_prompt,
+                    **webhook,
                 ),
-                "seed": seed,
-            }
-
-            if negative_prompt:
-                request_data["negative_prompt"] = negative_prompt
-
-            if quality:
-                request_data["quality"] = quality
-
-            if loras:
-                request_data["loras"] = loras
-
-            if enhance_prompt is not None:
-                request_data["enhance_prompt"] = enhance_prompt
-
-            job_response = await client.submit_job(
-                endpoint="images/generations",
-                json_data=request_data,
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion
             polling_manager = PollingManager(client, job_type="image")
             result = await polling_manager.poll_until_complete(job_id)
 
@@ -290,55 +264,30 @@ async def image_to_image(
                     "A source image is required: pass 'image' for one, or 'images' for up to five."
                 )
 
-            # The API field is `guidance`; `guidance_scale` is only this tool's
-            # parameter name. Width and height stay optional: unset, the output
-            # keeps the source image's size.
-            await ensure_model_cache(model=model)
-            card = resolve_from_card(model, {"steps": steps, "guidance": guidance_scale})
-
-            # The API reads repeated `images[]` parts as an array.
-            if images:
-                upload_files = []
-                for item in images:
-                    upload_files.append(
-                        ("images[]", (await prepare_image_upload_async(item, "images"))[1])
-                    )
-                    check_upload_budget(upload_files)
-            else:
-                assert image  # guarded above: one of image / images is set
-                field_name, file_tuple = await prepare_image_upload_async(image, "image")
-                upload_files = [(field_name, file_tuple)]
-
-            # Prepare form data (all other parameters)
-            form_data = {
-                "prompt": prompt,
-                "model": model,
-                **{key: str(value) for key, value in card.items()},
-                "seed": str(seed),
-            }
-
-            # Add optional parameters
-            if negative_prompt:
-                form_data["negative_prompt"] = negative_prompt
-            if loras:
-                form_data.update(_lora_form_fields(loras))
-            if width is not None:
-                form_data["width"] = str(width)
-            if height is not None:
-                form_data["height"] = str(height)
-            if quality:
-                form_data["quality"] = quality
-            if enhance_prompt is not None:
-                form_data["enhance_prompt"] = form_bool(enhance_prompt)
-
-            job_response = await client.submit_job(
-                endpoint="images/edits",
-                data=form_data,
-                files=upload_files,
+            # Unset steps come from the model card (the SDK fills them). Width and
+            # height stay optional: unset, the output keeps the source image's size.
+            # The API field is `guidance`; `guidance_scale` is only this tool's name.
+            sources = await _edit_sources(image, images)
+            job_id = await client.submit(
+                lambda webhook: client.sdk.images.transform(
+                    prompt=prompt,
+                    model=model,
+                    steps=steps,
+                    guidance=guidance_scale,
+                    seed=seed,
+                    width=width,
+                    height=height,
+                    negative_prompt=negative_prompt or None,
+                    quality=quality or None,
+                    loras=_loras(loras),
+                    enhance_prompt=enhance_prompt,
+                    **sources,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="image")
             result = await polling_manager.poll_until_complete(job_id)
@@ -391,27 +340,20 @@ async def image_to_text(
     try:
         client = get_client()
         async with client:
-            # Prepare image file for multipart upload
-            field_name, file_tuple = await prepare_image_upload_async(image, "image")
-
-            # Prepare form data (non-file parameters)
-            form_data = {
-                "model": model,
-                "format": format,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-
-            if language:
-                form_data["language"] = language
-
-            job_response = await client.submit_job(
-                endpoint="images/ocr",
-                data=form_data,
-                files={field_name: file_tuple},
+            upload = await prepare_image_upload_async(image, "image")
+            job_id = await client.submit(
+                lambda webhook: client.sdk.ocr.extract(
+                    image=sdk_file(upload),
+                    model=model,
+                    language=language or None,
+                    format=format,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="image")
             result = await polling_manager.poll_until_complete(job_id)
@@ -685,22 +627,15 @@ async def image_remove_background(
     try:
         client = get_client()
         async with client:
-            # Prepare image file upload (async version supports URLs)
-            field_name, file_tuple = await prepare_image_upload_async(image, "image")
-
-            # Prepare form data
-            form_data = {
-                "model": model,
-            }
-
-            job_response = await client.submit_job(
-                endpoint="images/background-removals",
-                data=form_data,
-                files={field_name: file_tuple},
+            upload = await prepare_image_upload_async(image, "image")
+            job_id = await client.submit(
+                lambda webhook: client.sdk.images.remove_background(
+                    image=sdk_file(upload), model=model, **webhook
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="image")
             result = await polling_manager.poll_until_complete(job_id)
@@ -790,22 +725,15 @@ async def image_upscale(
     try:
         client = get_client()
         async with client:
-            # Prepare image file upload (async version supports URLs)
-            field_name, file_tuple = await prepare_image_upload_async(image, "image")
-
-            # Prepare form data
-            form_data = {
-                "model": model,
-            }
-
-            job_response = await client.submit_job(
-                endpoint="images/upscales",
-                data=form_data,
-                files={field_name: file_tuple},
+            upload = await prepare_image_upload_async(image, "image")
+            job_id = await client.submit(
+                lambda webhook: client.sdk.images.upscale(
+                    image=sdk_file(upload), model=model, **webhook
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="image")
             result = await polling_manager.poll_until_complete(job_id)

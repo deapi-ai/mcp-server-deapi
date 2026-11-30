@@ -353,12 +353,12 @@ class TestImages:
         """The image edit endpoint validates loras as an array; a JSON string is a 422."""
         from deapi_mcp.tools.image import image_to_image
 
-        with tool_env("image") as client:
+        with api_env("image") as api:
             await image_to_image(
                 prompt="p", model="m", image=B64_IMAGE, loras=[{"name": "style", "weight": 0.7}]
             )
 
-        sent = client.submit_job.call_args.kwargs["data"]
+        sent = api.fields("images/edits")
         assert sent["loras[0][name]"] == "style"
         assert sent["loras[0][weight]"] == "0.7"
         assert "loras" not in sent
@@ -377,10 +377,10 @@ class TestImages:
         """A chat client often cannot fetch result_url; transcripts are inline by default too."""
         from deapi_mcp.tools.image import image_to_text
 
-        with tool_env("image") as client:
+        with api_env("image") as api:
             await image_to_text(image=B64_IMAGE, model="LightOnOcr_3_4B_Q8")
 
-        assert client.submit_job.call_args.kwargs["data"]["return_result_in_response"] == "1"
+        assert api.fields("images/ocr")["return_result_in_response"] == "1"
 
     async def test_size_priced_tools_take_an_image_or_both_sides(self):
         from deapi_mcp.tools.image import image_upscale_price

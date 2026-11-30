@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from deapi_mcp.schemas import JobStatus, JobStatusData, JobStatusResponse
+from tests.golden_harness import fake_deapi
 
 
 def make_client():
@@ -304,46 +305,31 @@ class TestTranscriptionParameters:
 # =============================================================================
 
 
+PNG_URI = "data:image/png;base64,iVBORw0KGgo="
+
+
 class TestImagePayloadCleanup:
 
     @pytest.mark.asyncio
-    async def test_text_to_image_sends_guidance_not_guidance_scale(self):
+    async def test_text_to_image_sends_guidance_not_guidance_scale(self, fake_api):
         """The API reads `guidance`; `guidance_scale` was silently discarded."""
-        client = make_client()
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-        ):
-            from deapi_mcp.tools.image import text_to_image
+        from deapi_mcp.tools.image import text_to_image
 
-            await text_to_image(prompt="a cat", model="m", guidance_scale=3.5)
+        await text_to_image(prompt="a cat", model="m", guidance_scale=3.5)
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = fake_api.fields("images/generations")
         assert sent["guidance"] == 3.5
         assert "guidance_scale" not in sent, "guidance_scale is not a field the API knows"
 
     @pytest.mark.asyncio
-    async def test_text_to_image_sends_quality_and_enhance_prompt(self):
-        client = make_client()
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-        ):
-            from deapi_mcp.tools.image import text_to_image
+    async def test_text_to_image_sends_quality_and_enhance_prompt(self, fake_api):
+        from deapi_mcp.tools.image import text_to_image
 
-            await text_to_image(
-                prompt="a cat", model="gpt-image-1.5", quality="high", enhance_prompt=True
-            )
+        await text_to_image(
+            prompt="a cat", model="gpt-image-1.5", quality="high", enhance_prompt=True
+        )
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = fake_api.fields("images/generations")
         assert sent["quality"] == "high"
         assert sent["enhance_prompt"] is True
 
@@ -355,48 +341,23 @@ class TestImagePayloadCleanup:
         /images/edits is multipart, and the API's form validation accepts only "1"/"0"
         for a boolean field — "true"/"True"/"on" all fail it.
         """
-        client = make_client()
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-            patch(
-                "deapi_mcp.tools.image.prepare_image_upload_async",
-                new=AsyncMock(return_value=("image", ("i.png", b"x", "image/png"))),
-            ),
-        ):
-            from deapi_mcp.tools.image import image_to_image
+        from deapi_mcp.tools.image import image_to_image
 
+        with fake_deapi("tok-payloads") as api:
             await image_to_image(
-                prompt="p", model="Flux_2_Klein_4B_BF16", image="data:x", enhance_prompt=flag
+                prompt="p", model="Flux_2_Klein_4B_BF16", image=PNG_URI, enhance_prompt=flag
             )
 
-        assert client.submit_job.call_args.kwargs["data"]["enhance_prompt"] == expected
+        assert api.fields("images/edits")["enhance_prompt"] == expected
 
     @pytest.mark.asyncio
-    async def test_image_to_image_no_longer_sends_strength(self):
+    async def test_image_to_image_no_longer_sends_strength(self, fake_api):
         """The API does not know `strength`; it was accepted and dropped."""
-        client = make_client()
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-            patch(
-                "deapi_mcp.tools.image.prepare_image_upload_async",
-                AsyncMock(return_value=("image", ("a.png", b"x", "image/png"))),
-            ),
-        ):
-            from deapi_mcp.tools.image import image_to_image
+        from deapi_mcp.tools.image import image_to_image
 
-            await image_to_image(prompt="p", model="m", image="data:image/png;base64,AA")
+        await image_to_image(prompt="p", model="m", image=PNG_URI)
 
-        assert "strength" not in client.submit_job.call_args.kwargs["data"]
+        assert "strength" not in fake_api.fields("images/edits")
 
     @pytest.mark.asyncio
     async def test_image_and_images_are_mutually_exclusive(self):
@@ -937,6 +898,21 @@ def patched_with_card(module, card):
         yield client
 
 
+@contextmanager
+def card_api(module, *cards):
+    """A fake deAPI whose catalogue holds `cards` (also this call's cards); yields it."""
+    from deapi_mcp.middleware import remember_models
+    from tests.golden_harness import fake_deapi
+
+    remember_models(cards)
+    raw = [c.model_dump(exclude_none=True) for c in cards]
+    with (
+        fake_deapi("tok-payloads", catalogue=raw) as api,
+        patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock()),
+    ):
+        yield api
+
+
 class TestDefaultsComeFromTheCard:
     """Regression: a call with no parameters returned 422 on Flux1schnell (steps=20,
     max 10), Ltxv (frames=20/fps=24, both fixed elsewhere) and Ltx2.5 (fps=30, max 24).
@@ -951,11 +927,11 @@ class TestDefaultsComeFromTheCard:
 
     @pytest.mark.asyncio
     async def test_text_to_image_flux_schnell(self):
-        with patched_with_card("image", FLUX_SCHNELL) as client:
+        with card_api("image", FLUX_SCHNELL) as api:
             from deapi_mcp.tools.image import text_to_image
 
             await text_to_image(prompt="a cat", model="Flux1schnell")
-            sent = client.submit_job.call_args.kwargs["json_data"]
+            sent = api.fields("images/generations")
 
         assert sent["steps"] == 4
         assert sent["width"] == 768 and sent["height"] == 768

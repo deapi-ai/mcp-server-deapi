@@ -130,35 +130,23 @@ class TestEveryGenerationToolForwardsWebhooks:
 
         assert "webhook_url" not in inspect.signature(image.text_to_image_price).parameters
 
-    @pytest.mark.asyncio
-    async def test_json_tool_forwards_to_client(self):
-        client = AsyncMock()
-        client.__aenter__ = AsyncMock(return_value=client)
-        client.__aexit__ = AsyncMock(return_value=False)
-        job = MagicMock()
-        job.data.request_id = "job-1"
-        client.submit_job = AsyncMock(return_value=job)
-        poll = MagicMock()
-        poll.success = True
-        poll.result = None
-        poll.result_url = "u"
-        poll.metadata = {}
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=poll)
+    @pytest.mark.parametrize("module,name", GENERATION_TOOLS)
+    async def test_every_tool_sends_the_callers_webhook(self, module, name):
+        """What reaches the API: the job request carries both fields (JSON or form)."""
+        import importlib
 
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-        ):
-            from deapi_mcp.tools.image import text_to_image
+        from tests.golden_harness import SCENARIOS, fake_deapi
 
-            await text_to_image(prompt="p", model="m", webhook_url=URL, webhook_secret=SECRET)
+        scenario = next(s for s in SCENARIOS if s["tool"] == name)
+        fn = getattr(importlib.import_module(module), name)
+        with fake_deapi("tok-hooks") as api:
+            result = await fn(**scenario["kwargs"], webhook_url=URL, webhook_secret=SECRET)
 
-        kwargs = client.submit_job.call_args.kwargs
-        assert kwargs["webhook_url"] == URL
-        assert kwargs["webhook_secret"] == SECRET
+        assert result["success"] is True, result
+        (job,) = [r for r in api.requests if r["method"] == "POST"]
+        fields = job.get("json") or job.get("form") or job.get("multipart")
+        assert fields["webhook_url"] == URL
+        assert fields["webhook_secret"] == SECRET
 
     @pytest.mark.asyncio
     async def test_multipart_tool_forwards_to_client(self):

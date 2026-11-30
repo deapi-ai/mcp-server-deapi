@@ -163,79 +163,41 @@ class TestAudioTranscriptionBugFix:
 class TestImageToTextBugFix:
     """Verify image_to_text sends multipart, not JSON."""
 
-    @pytest.mark.asyncio
-    async def test_sends_multipart_not_json(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_sends_multipart_not_json(self, fake_api):
+        from deapi_mcp.tools.image import image_to_text
 
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.image import image_to_text
-
-            result = await image_to_text(
-                image=make_base64_image(),
-                model="LightOnOcr_3_4B_Q8",
-            )
+        result = await image_to_text(image=make_base64_image(), model="LightOnOcr_3_4B_Q8")
 
         assert result["success"] is True
+        sent = fake_api.last("images/ocr")
+        assert "multipart" in sent, "Must be a multipart form"
+        assert "json" not in sent, "Must NOT be JSON (was the bug)"
+        assert sent["files"], "Must carry the image as a file part"
 
-        call_kwargs = mock_client.submit_job.call_args
-        assert call_kwargs.kwargs.get("endpoint") == "images/ocr"
-        assert "data" in call_kwargs.kwargs, "Must use 'data' param (multipart form)"
-        assert "files" in call_kwargs.kwargs, "Must use 'files' param (multipart file)"
-        assert (
-            "json_data" not in call_kwargs.kwargs or call_kwargs.kwargs["json_data"] is None
-        ), "Must NOT use json_data (was the bug)"
+    async def test_form_data_contains_model_and_format(self, fake_api):
+        from deapi_mcp.tools.image import image_to_text
 
-    @pytest.mark.asyncio
-    async def test_form_data_contains_model_and_format(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+        await image_to_text(
+            image=make_base64_image(),
+            model="LightOnOcr_3_4B_Q8",
+            format="json",
+            language="en",
+        )
 
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.image import image_to_text
-
-            await image_to_text(
-                image=make_base64_image(),
-                model="LightOnOcr_3_4B_Q8",
-                format="json",
-                language="en",
-            )
-
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
+        form_data = fake_api.fields("images/ocr")
         assert form_data["model"] == "LightOnOcr_3_4B_Q8"
         assert form_data["format"] == "json"
         assert form_data["language"] == "en"
 
-    @pytest.mark.asyncio
-    async def test_files_contain_image_field(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_files_contain_image_field(self, fake_api):
+        from deapi_mcp.tools.image import image_to_text
 
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.image import image_to_text
+        await image_to_text(image=make_base64_image(), model="test")
 
-            await image_to_text(image=make_base64_image(), model="test")
-
-        files = mock_client.submit_job.call_args.kwargs["files"]
-        assert "image" in files
-        filename, file_obj, mime_type = files["image"]
-        assert filename == "image.png"
-        assert mime_type == "image/png"
+        (part,) = fake_api.files("images/ocr")
+        assert part["field"] == "image"
+        assert part["filename"] == "image.png"
+        assert part["content_type"] == "image/png"
 
 
 # =============================================================================

@@ -4264,14 +4264,6 @@
  "text_to_image_full": {
   "requests": [
    {
-    "method": "GET",
-    "path": "models",
-    "query": {
-     "limit": "50",
-     "page": "1"
-    }
-   },
-   {
     "json": {
      "enhance_prompt": true,
      "height": 640,
