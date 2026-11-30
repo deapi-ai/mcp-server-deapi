@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal, Optional
 
-from deapi_sdk import form_bool
+from deapi_sdk import is_sync_transcription_unavailable
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
@@ -247,17 +247,6 @@ _SYNC_TS_LEVEL_HELP = (
 _LIMITED_FIELDS = ("source_file", "duration_seconds")
 
 
-def _field_errors(e: DeapiAPIError, field: str) -> list[str]:
-    """The API's validation messages for one field of a 422 body, if any."""
-    errors = (e.response or {}).get("errors")
-    if not isinstance(errors, dict):
-        return []
-    messages = errors.get(field)
-    if messages is None:
-        return []
-    return [str(m) for m in (messages if isinstance(messages, list) else [messages])]
-
-
 def _sync_transcription_error(
     e: DeapiAPIError,
     alternative: str = "audio_transcription (regular transcription) with the same audio",
@@ -270,7 +259,7 @@ def _sync_transcription_error(
     limit, with a pointer to `alternative` in case the clip is over it. Anything
     else is reported as the API worded it.
     """
-    if e.status_code == 404 or (e.status_code == 422 and _field_errors(e, "model")):
+    if e.cause is not None and is_sync_transcription_unavailable(e.cause):
         return {
             "success": False,
             "error": (
@@ -278,7 +267,7 @@ def _sync_transcription_error(
                 f"{SYNC_AVAILABILITY_NOTE} Use audio_transcription instead. (API: {e})"
             ),
         }
-    if e.status_code == 422 and any(_field_errors(e, field) for field in _LIMITED_FIELDS):
+    if any(e.field_errors(field) for field in _LIMITED_FIELDS):
         hint = (
             "If the audio is too long or too large for fast transcription (short audio clips), "
             f"use {alternative}."
@@ -324,26 +313,22 @@ async def audio_transcription_sync(
     try:
         client = get_client()
         async with client:
-            field_name, file_tuple = await prepare_audio_upload_async(audio, "source_file")
+            upload = await prepare_audio_upload_async(audio, "source_file")
+            async with client.call(write=True, model=model):
+                # A level means nothing without timestamps; the SDK turns them on for one.
+                done = await client.sdk.transcription.transcribe_sync(
+                    source_file=sdk_file(upload),
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                )
 
-            form_data: dict[str, Any] = {"model": model, "include_ts": form_bool(include_ts)}
-            if ts_level:
-                # A level means nothing without timestamps; asking for one turns them on.
-                form_data["include_ts"] = form_bool(True)
-                form_data["ts_level"] = ts_level
-
-            response = await client.post_sync(
-                endpoint="audio/transcriptions/sync",
-                data=form_data,
-                files={field_name: file_tuple},
-            )
-
-            data = response.get("data") or {}
-            if not isinstance(data, dict) or not isinstance(data.get("transcription"), str):
+            if "transcription" not in done.model_fields_set:
                 return {
                     "success": False,
                     "error": "The API answered without a transcript.",
                 }
+            data = done.model_dump(exclude_unset=True)
             result: dict[str, Any] = {
                 "success": True,
                 "result": data["transcription"],
@@ -381,12 +366,13 @@ async def audio_transcription_sync_price(
     try:
         client = get_client()
         async with client:
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/sync/price",
-                data={"model": model, "duration_seconds": str(duration_seconds)},
+            price = await client.quote(
+                lambda: client.sdk.transcription.transcribe_sync_price(
+                    model=model, duration_seconds=duration_seconds
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response.get("data") or {})
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return _sync_transcription_error(e, alternative="audio_transcription_price")

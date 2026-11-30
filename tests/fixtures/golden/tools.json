@@ -187,11 +187,11 @@
  "audio_transcription_sync_price": {
   "requests": [
    {
-    "form": {
+    "method": "POST",
+    "multipart": {
      "duration_seconds": "12",
      "model": "FluidSpeechPro"
     },
-    "method": "POST",
     "path": "audio/transcriptions/sync/price"
    }
   ],

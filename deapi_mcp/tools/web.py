@@ -12,6 +12,7 @@ says what it refused.
 
 from typing import Annotated, Any, Literal, Optional
 
+from deapi_sdk import is_web_search_unavailable
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
@@ -33,73 +34,46 @@ _FRESHNESS_HELP = (
 )
 
 
-def _option(flag: Optional[bool], key: str, value: Any) -> Any:
-    """One content option as the API takes it: an object when refined, else True, else None."""
-    if value is not None:
-        return {key: value}
+def _option(flag: Optional[bool], refined: Any) -> Any:
+    """One content option as the SDK takes it: the refinement, else True, else unset.
+
+    ``text_max_length`` / ``excerpts_query`` / ``summary_query`` imply their option; a
+    flag left unset (or False) asks for nothing, so nothing is sent.
+    """
+    if refined is not None:
+        return refined
     return True if flag else None
 
 
-def _content_options(
+def _options(
     text: Optional[bool],
     text_max_length: Optional[int],
     excerpts: Optional[bool],
     excerpts_query: Optional[str],
     summary: Optional[bool],
     summary_query: Optional[str],
+    freshness_hours: Optional[int],
 ) -> dict[str, Any]:
-    options = {
-        "text": _option(text, "max_length", text_max_length),
-        "excerpts": _option(excerpts, "query", excerpts_query),
-        "summary": _option(summary, "query", summary_query),
+    return {
+        "text": _option(text, text_max_length),
+        "excerpts": _option(excerpts, excerpts_query),
+        "summary": _option(summary, summary_query),
+        "freshness_hours": freshness_hours,
     }
-    return {key: value for key, value in options.items() if value is not None}
 
 
-def _search_body(
-    query: str,
-    goal: Optional[str],
-    mode: Optional[str],
-    limit: Optional[int],
-    only_domains: Optional[list[str]],
-    skip_domains: Optional[list[str]],
-    published_after: Optional[str],
-    published_before: Optional[str],
-    country: Optional[str],
-    include: dict[str, Any],
-) -> dict[str, Any]:
-    body: dict[str, Any] = {"query": query}
-    for key, value in (
-        ("goal", goal),
-        ("mode", mode),
-        ("limit", limit),
-        ("only_domains", only_domains),
-        ("skip_domains", skip_domains),
-        ("published_after", published_after),
-        ("published_before", published_before),
-        ("country", country),
-    ):
-        if value is not None:
-            body[key] = value
-    if include:
-        body["include"] = include
-    return body
-
-
-def _contents_body(
-    urls: list[str], options: dict[str, Any], freshness_hours: Optional[int]
-) -> dict[str, Any]:
-    # The API refuses a call that asks for no content (it would be paid for nothing);
-    # asking for nothing here means the page text.
-    body: dict[str, Any] = {"urls": urls, **(options or {"text": True})}
-    if freshness_hours is not None:
-        body["freshness_hours"] = freshness_hours
-    return body
+def _contents_options(**kwargs: Any) -> dict[str, Any]:
+    """Web contents options. The API refuses a call that asks for no content (it would be
+    paid for nothing); asking for nothing here means the page text."""
+    options = _options(**kwargs)
+    if not any(options[key] for key in ("text", "excerpts", "summary")):
+        options["text"] = True
+    return options
 
 
 def _web_error(e: DeapiAPIError) -> dict[str, Any]:
-    """A 404 means no web search for this account; anything else as the API worded it."""
-    if e.status_code == 404:
+    """No web search for this account (a 404), or anything else as the API worded it."""
+    if e.cause is not None and is_web_search_unavailable(e.cause):
         return {
             "success": False,
             "error": (
@@ -112,35 +86,36 @@ def _web_error(e: DeapiAPIError) -> dict[str, Any]:
     return {"success": False, "error": f"API error: {e}{suffix}"}
 
 
-def _web_result(body: dict[str, Any]) -> dict[str, Any]:
+def _web_result(found: Any) -> dict[str, Any]:
     """The call's results, with the pages that could not be read listed on their own.
 
     A page that is not `ok` carries only `url`, `status` and sometimes `reason` (e.g.
     `fetch_failed`), and is not charged; listing them keeps them from passing for empty
-    pages.
+    pages. Pages are given as the API sent them (only the fields it filled).
     """
-    results = body.get("results")
-    if not isinstance(results, list):
+    if "results" not in found.model_fields_set:
         return {"success": False, "error": "The API answered without results."}
+    answer = found.model_dump(exclude_unset=True)
+    results = answer["results"]
     response: dict[str, Any] = {
         "success": True,
-        "request_id": body.get("request_id"),
-        "cost": body.get("cost"),
+        "request_id": answer.get("request_id"),
+        "cost": answer.get("cost"),
         "results": results,
     }
     not_read = [
         {k: page[k] for k in ("url", "status", "reason") if k in page}
         for page in results
-        if isinstance(page, dict) and page.get("status") not in (None, "ok")
+        if page.get("status") not in (None, "ok")
     ]
     if not_read:
         response["not_read"] = not_read
     return response
 
 
-def _price_result(body: dict[str, Any]) -> dict[str, Any]:
+def _price_result(quote: dict[str, Any]) -> dict[str, Any]:
     # Same shape as the other price tools: 'price' holds the API's price object.
-    return {"success": True, "price": {"price": body.get("price")}}
+    return {"success": True, "price": {"price": quote.get("price")}}
 
 
 # ----------------------------------------------------------------------------- parameters
@@ -241,24 +216,28 @@ async def web_search(
     try:
         client = get_client()
         async with client:
-            include = _content_options(
-                text, text_max_length, excerpts, excerpts_query, summary, summary_query
-            )
-            if freshness_hours is not None:
-                include["freshness_hours"] = freshness_hours
-            body = _search_body(
-                query,
-                goal,
-                mode,
-                limit,
-                only_domains,
-                skip_domains,
-                published_after,
-                published_before,
-                country,
-                include,
-            )
-            return _web_result(await client.post_sync(endpoint="web/search", json_data=body))
+            async with client.call(write=True):
+                found = await client.sdk.web.search(
+                    query=query,
+                    goal=goal,
+                    mode=mode,
+                    limit=limit,
+                    only_domains=only_domains,
+                    skip_domains=skip_domains,
+                    published_after=published_after,
+                    published_before=published_before,
+                    country=country,
+                    **_options(
+                        text=text,
+                        text_max_length=text_max_length,
+                        excerpts=excerpts,
+                        excerpts_query=excerpts_query,
+                        summary=summary,
+                        summary_query=summary_query,
+                        freshness_hours=freshness_hours,
+                    ),
+                )
+            return _web_result(found)
 
     except DeapiAPIError as e:
         return _web_error(e)
@@ -295,26 +274,29 @@ async def web_search_price(
     try:
         client = get_client()
         async with client:
-            include = _content_options(
-                text, text_max_length, excerpts, excerpts_query, summary, summary_query
+            quote = await client.quote(
+                lambda: client.sdk.web.search_price(
+                    query=query,
+                    goal=goal,
+                    mode=mode,
+                    limit=limit,
+                    only_domains=only_domains,
+                    skip_domains=skip_domains,
+                    published_after=published_after,
+                    published_before=published_before,
+                    country=country,
+                    **_options(
+                        text=text,
+                        text_max_length=text_max_length,
+                        excerpts=excerpts,
+                        excerpts_query=excerpts_query,
+                        summary=summary,
+                        summary_query=summary_query,
+                        freshness_hours=freshness_hours,
+                    ),
+                )
             )
-            if freshness_hours is not None:
-                include["freshness_hours"] = freshness_hours
-            body = _search_body(
-                query,
-                goal,
-                mode,
-                limit,
-                only_domains,
-                skip_domains,
-                published_after,
-                published_before,
-                country,
-                include,
-            )
-            return _price_result(
-                await client.calculate_price(endpoint="web/search/price", json_data=body)
-            )
+            return _price_result(quote)
 
     except DeapiAPIError as e:
         return _web_error(e)
@@ -355,11 +337,20 @@ async def web_contents(
     try:
         client = get_client()
         async with client:
-            options = _content_options(
-                text, text_max_length, excerpts, excerpts_query, summary, summary_query
-            )
-            body = _contents_body(urls, options, freshness_hours)
-            return _web_result(await client.post_sync(endpoint="web/contents", json_data=body))
+            async with client.call(write=True):
+                found = await client.sdk.web.contents(
+                    urls=urls,
+                    **_contents_options(
+                        text=text,
+                        text_max_length=text_max_length,
+                        excerpts=excerpts,
+                        excerpts_query=excerpts_query,
+                        summary=summary,
+                        summary_query=summary_query,
+                        freshness_hours=freshness_hours,
+                    ),
+                )
+            return _web_result(found)
 
     except DeapiAPIError as e:
         return _web_error(e)
@@ -389,13 +380,21 @@ async def web_contents_price(
     try:
         client = get_client()
         async with client:
-            options = _content_options(
-                text, text_max_length, excerpts, excerpts_query, summary, summary_query
+            quote = await client.quote(
+                lambda: client.sdk.web.contents_price(
+                    urls=urls,
+                    **_contents_options(
+                        text=text,
+                        text_max_length=text_max_length,
+                        excerpts=excerpts,
+                        excerpts_query=excerpts_query,
+                        summary=summary,
+                        summary_query=summary_query,
+                        freshness_hours=freshness_hours,
+                    ),
+                )
             )
-            body = _contents_body(urls, options, freshness_hours)
-            return _price_result(
-                await client.calculate_price(endpoint="web/contents/price", json_data=body)
-            )
+            return _price_result(quote)
 
     except DeapiAPIError as e:
         return _web_error(e)
