@@ -3,6 +3,57 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## 0.10.0
+
+The server now talks to deAPI only through the deAPI Python SDK's public API (`deapi-sdk` 0.8).
+Tool names, parameters, annotations and result shapes are unchanged, except where listed below.
+
+### Changed
+- Every tool calls the SDK's typed method for its endpoint (`images.generate`,
+  `video.animate`, `audio.synthesize`, `transcription.create`, `web.search`, ... and their
+  `*_price` quotes). Unset card-driven parameters (`width`, `height`, `steps`, `frames`, `fps`,
+  the TTS voice of the requested language, music format, steps and guidance, an upscale's
+  `scale`) are filled by the SDK from the model card, for a job and its quote alike. Nothing is
+  guessed when the card is silent: the quotes no longer send a fixed 512x512, 4 steps or
+  guidance 0, and speech no longer falls back to en-us / mp3 / 1.0 / 24000.
+- One model catalogue cache for the process (the SDK's `ModelCardCache`, per account, TTL
+  `DEAPI_MODEL_CACHE_TTL`): card defaults, tool descriptions and `get_available_models` share it,
+  so a tool call fetches the catalogue at most once, and not at all while it is fresh.
+- Refusals are worded from the SDK's typed errors (401, 403 by reason, 410 retired model, 422
+  with every field error, 429). Same texts as 0.9.1.
+- A 429 whose `Retry-After` is longer than the 5 s this server waits is reported at once (when
+  to try again, and for a write that nothing was charged) instead of after one more refused
+  request. A rate-limited status read of a submitted job still hands the job back.
+- Some requests are encoded differently, same fields: `text_to_video`, URL transcriptions,
+  `text_to_music` without a reference file and several quotes are sent as JSON; the prompt
+  booster and the fast transcription quote as multipart; `image_to_video` reference files as
+  numbered parts (`ref_images[0]`, ...), in the same order.
+- `guidance` is sent on a generation only when the caller sets it (no current model takes it;
+  the card's default applies).
+- `video_upscale` and its quote: an unset `scale` is the card's default factor, else the
+  smallest of the range. A `scale` given for a fixed-factor model is no longer refused here; the
+  API's 422 says why.
+- `audio_transcription_sync`: an empty, null or missing transcript is an empty result
+  (`success: true`, `result: ""`) instead of "The API answered without a transcript."
+- `text_to_music_price` takes `audio_format`, so the quote is checked against the format the job
+  will use.
+
+### Added
+- `CLAUDE.md`: "New endpoints: SDK first". New endpoints and API behaviour changes land in the
+  SDK first; this server then calls the SDK method. The raw `client.request()` path only for
+  what the SDK lacks, marked `TODO(sdk)`.
+- Golden results: every tool's requests and result, replayed against a fake deAPI
+  (`tests/test_golden_tools.py`).
+
+### Removed
+- `DeapiClient.submit_job`, `calculate_price`, `post_sync`, `get_balance`, `_request` (use
+  `submit`, `quote`, `call` or `request`); the server's own model cache and its pagination;
+  `resolve_generation_params`; `ensure_model_cache(ttl=)` and `ModelEnrichmentMiddleware(ttl=)`.
+
+### Dependencies
+- `deapi-sdk>=0.8,<0.9`. `uv.lock` still pins `deapi-sdk` 0.7.0, because 0.8.0 is not on PyPI
+  yet; regenerate it with `uv lock` once it is (release follow-up).
+
 ## 0.9.1
 
 ### Fixed
