@@ -5,6 +5,7 @@ requests the API receives, the time spent waiting between them and the text the 
 reads are all checked.
 """
 
+import asyncio
 import time
 from unittest.mock import AsyncMock, patch
 
@@ -63,7 +64,8 @@ def sleeps(monkeypatch):
     async def fake_sleep(seconds: float) -> None:
         recorded.append(seconds)
 
-    monkeypatch.setattr("deapi_sdk._client.asyncio.sleep", fake_sleep)
+    # The SDK sleeps through asyncio.sleep; patched on the module, not on the SDK's internals.
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
     return recorded
 
 
@@ -79,22 +81,38 @@ JOB_ACCEPTED = httpx.Response(200, json={"data": {"request_id": "job-1"}})
 
 
 async def test_a_rate_limited_job_gives_up_within_the_tool_budget(api, sleeps):
-    """A paid POST is retried at most once, and never waits the API's whole Retry-After."""
+    """A Retry-After longer than the cap fails at once: no sleep, no second POST.
+
+    Waiting less than the API asks would only earn another 429, so the job is not
+    resent; the caller is told when to try again.
+    """
     recorder = api(rate_limited("120"))
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
             await client.submit_job("images/generations", json_data={"model": "m"})
 
-    assert recorder.count("POST") == WRITE_MAX_RETRIES + 1 == 2
-    # A Retry-After above the cap sleeps the cap, then tries once more.
-    assert sleeps == [RATE_LIMIT_MAX_SLEEP] * WRITE_MAX_RETRIES
-    assert sum(sleeps) < settings.tool_max_wait
+    assert recorder.count("POST") == 1
+    assert sleeps == []
     err = excinfo.value
     assert err.status_code == 429
     assert err.retry_after == 120
     assert "try again in 120 s" in str(err)
     assert "nothing was charged" in str(err)
+
+
+async def test_a_short_rate_limit_is_retried_once_for_a_write(api, sleeps):
+    """A paid POST is resent at most WRITE_MAX_RETRIES times, after the Retry-After."""
+    recorder = api(rate_limited("2"))
+
+    async with DeapiClient("tok") as client:
+        with pytest.raises(DeapiAPIError) as excinfo:
+            await client.submit_job("images/generations", json_data={"model": "m"})
+
+    assert recorder.count("POST") == WRITE_MAX_RETRIES + 1 == 2
+    assert sleeps == [2.0] * WRITE_MAX_RETRIES
+    assert sum(sleeps) < settings.tool_max_wait
+    assert "try again in 2 s" in str(excinfo.value)
 
 
 async def test_the_wait_is_real_and_short(api):
@@ -122,17 +140,30 @@ async def test_a_rate_limit_that_clears_submits_the_job_once(api, sleeps):
 
 
 async def test_reads_keep_their_retries_with_the_same_cap(api, sleeps):
-    recorder = api(rate_limited("60"))
+    recorder = api(rate_limited("4"))
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
             await client.get_balance()
 
     assert recorder.count("GET") == settings.max_retries + 1
-    assert sleeps == [RATE_LIMIT_MAX_SLEEP] * settings.max_retries
+    assert sleeps == [4.0] * settings.max_retries
+    assert all(wait <= RATE_LIMIT_MAX_SLEEP for wait in sleeps)
     # A read changes nothing, so it does not talk about charges.
-    assert "try again in 60 s" in str(excinfo.value)
+    assert "try again in 4 s" in str(excinfo.value)
     assert "charged" not in str(excinfo.value)
+
+
+async def test_a_read_asked_to_wait_longer_than_the_cap_fails_at_once(api, sleeps):
+    recorder = api(rate_limited("60"))
+
+    async with DeapiClient("tok") as client:
+        with pytest.raises(DeapiAPIError) as excinfo:
+            await client.get_balance()
+
+    assert recorder.count("GET") == 1
+    assert sleeps == []
+    assert "try again in 60 s" in str(excinfo.value)
 
 
 async def test_without_retry_after_the_caller_is_told_to_try_again_shortly(api, sleeps):
@@ -155,7 +186,8 @@ async def test_a_tool_reports_when_to_try_again(api, sleeps):
     assert result["success"] is False
     assert "Too Many Attempts." in result["error"]
     assert "try again in 17 s" in result["error"]
-    assert recorder.count("POST") == 2
+    # 17 s is past the 5 s this server waits, so the search is not resent.
+    assert recorder.count("POST") == 1
 
 
 # --- 410 model_retired ------------------------------------------------------------------------

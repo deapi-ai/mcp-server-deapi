@@ -608,15 +608,6 @@
     },
     "method": "POST",
     "path": "embeddings"
-   },
-   {
-    "json": {
-     "input": "one",
-     "model": "Bge_M3_FP16",
-     "return_result_in_response": true
-    },
-    "method": "POST",
-    "path": "embeddings"
    }
   ],
   "result": {

@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -112,7 +113,7 @@ async def test_request_network_failure_noted(call, monkeypatch):
     # is fast. A ConnectError counts as "never sent", so the SDK retries then
     # raises NetworkError, which _request notes as a transport failure.
     monkeypatch.setattr(dc, "_shared_http_client", lambda: failing)
-    monkeypatch.setattr("deapi_sdk._client.asyncio.sleep", _noop)
+    monkeypatch.setattr(asyncio, "sleep", _noop)
 
     async with DeapiClient(api_token="t") as client:
         with pytest.raises(Exception):

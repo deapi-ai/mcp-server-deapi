@@ -9,8 +9,9 @@ from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from deapi_sdk import ValidationError
 
-from deapi_mcp.deapi_client import _error_message
+from deapi_mcp.api_errors import api_error
 from deapi_mcp.middleware import _cache, _format_model_info
 from deapi_mcp.schemas import LanguageInfo, ModelInfo, ToolResult, VoiceInfo
 from deapi_mcp.tools._responses import build_job_response, build_price_response
@@ -404,5 +405,7 @@ class TestPlumbing:
             "message": "The given data was invalid.",
             "errors": {"model": ["No prompt booster guide for this model."]},
         }
-        assert "No prompt booster guide" in _error_message(body, "HTTP 422")
-        assert _error_message({"error": "Prompt too long"}, "HTTP 422") == "Prompt too long"
+        refused = ValidationError(body["message"], body=body, errors=body["errors"])
+        assert "No prompt booster guide" in str(api_error(refused, write=True))
+        bare = ValidationError("Prompt too long", body={"error": "Prompt too long"})
+        assert str(api_error(bare, write=True)) == "Prompt too long"

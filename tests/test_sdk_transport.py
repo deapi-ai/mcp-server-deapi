@@ -77,19 +77,25 @@ async def test_get_balance_parses_through_sdk(monkeypatch):
 
 async def test_shared_transport_carries_no_auth_state(monkeypatch):
     """Auth lives on each per-user SDK client, never on the shared pool."""
-    transport = _route(monkeypatch, lambda r: httpx.Response(200, json={"data": {"balance": 1}}))
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers.get("authorization"))
+        return httpx.Response(200, json={"data": {"balance": 1}})
+
+    transport = _route(monkeypatch, handler)
     try:
         async with DeapiClient(api_token="tok-A") as a, DeapiClient(api_token="tok-B") as b:
             # the shared httpx client has no Authorization of its own
             assert "authorization" not in {k.lower() for k in transport.headers}
-            # each per-user client carries its own token...
-            assert a._http._headers["Authorization"] == "Bearer tok-A"  # noqa: SLF001
-            assert b._http._headers["Authorization"] == "Bearer tok-B"  # noqa: SLF001
-            # ...while sharing one underlying transport (the pool)
-            assert a._http._http is transport  # noqa: SLF001
-            assert b._http._http is transport  # noqa: SLF001
+            # each per-user client sends its own token over the one pool
+            await a.get_balance()
+            await b.get_balance()
+            await a.get_balance()
     finally:
         await transport.aclose()
+
+    assert seen == ["Bearer tok-A", "Bearer tok-B", "Bearer tok-A"]
 
 
 async def test_concurrent_clients_do_not_leak_auth(monkeypatch):
