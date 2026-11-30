@@ -1,6 +1,6 @@
 """Tests for price calculation payload helpers."""
 
-from deapi_mcp.middleware import _cache
+from deapi_mcp.middleware import forget_models, remember_models
 from deapi_mcp.schemas import ModelInfo
 from deapi_mcp.tools._price_helpers import (
     _to_number,
@@ -22,10 +22,7 @@ def _make_model(slug, info=None):
 
 
 def _reset_cache():
-    _cache.models_by_slug.clear()
-    _cache.tool_models.clear()
-    _cache.enrichments.clear()
-    _cache.last_fetched = None
+    forget_models()
 
 
 class TestToNumber:
@@ -59,7 +56,7 @@ class TestGetModelDefaults:
                 "defaults": {"steps": 4, "width": 768, "height": 768},
             },
         )
-        _cache.models_by_slug["Flux1schnell"] = model
+        remember_models([model])
         result = get_model_defaults("Flux1schnell")
         assert result == {"steps": 4, "width": 768, "height": 768}
 
@@ -68,12 +65,12 @@ class TestGetModelDefaults:
 
     def test_returns_empty_for_no_info(self):
         model = _make_model("NoInfo", info=None)
-        _cache.models_by_slug["NoInfo"] = model
+        remember_models([model])
         assert get_model_defaults("NoInfo") == {}
 
     def test_returns_empty_for_list_info(self):
         model = _make_model("ListInfo", info=[])
-        _cache.models_by_slug["ListInfo"] = model
+        remember_models([model])
         assert get_model_defaults("ListInfo") == {}
 
 
@@ -91,7 +88,7 @@ class TestGetModelFeatures:
                 "features": {"supports_guidance": "0", "supports_steps": "1"},
             },
         )
-        _cache.models_by_slug["Flux1schnell"] = model
+        remember_models([model])
         result = get_model_features("Flux1schnell")
         assert result["supports_guidance"] == "0"
 
@@ -113,7 +110,7 @@ class TestResolveGenerationParams:
         if features:
             info["features"] = features
         model = _make_model(slug, info=info)
-        _cache.models_by_slug[slug] = model
+        remember_models([model])
 
     def test_uses_model_defaults(self):
         self._setup_model(
@@ -254,9 +251,13 @@ class TestResolveFromCard:
 
     def setup_method(self):
         _reset_cache()
-        _cache.models_by_slug["Flux1schnell"] = _make_model(
-            "Flux1schnell",
-            info={"defaults": {"steps": "4", "width": 768, "height": 768}},
+        remember_models(
+            [
+                _make_model(
+                    "Flux1schnell",
+                    info={"defaults": {"steps": "4", "width": 768, "height": 768}},
+                )
+            ]
         )
 
     def teardown_method(self):

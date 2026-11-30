@@ -927,9 +927,9 @@ LTX25 = _card(
 @contextmanager
 def patched_with_card(module, card):
     """Run a tool against one cached card; yields the mock client to read the payload."""
-    from deapi_mcp.middleware import _cache
+    from deapi_mcp.middleware import remember_models
 
-    _cache.models_by_slug[card.slug] = card
+    remember_models([card])
     client = make_client()
     polling = MagicMock()
     polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
@@ -949,9 +949,9 @@ class TestDefaultsComeFromTheCard:
     """
 
     def teardown_method(self):
-        from deapi_mcp.middleware import _cache
+        from deapi_mcp.middleware import forget_models
 
-        _cache.models_by_slug.clear()
+        forget_models()
 
     @pytest.mark.asyncio
     async def test_text_to_image_flux_schnell(self):

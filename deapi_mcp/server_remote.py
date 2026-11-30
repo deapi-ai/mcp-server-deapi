@@ -293,7 +293,7 @@ def create_app(
     if deapi_settings.enrich_tool_descriptions:
         from .middleware import ModelEnrichmentMiddleware
 
-        server.add_middleware(ModelEnrichmentMiddleware(ttl=deapi_settings.model_cache_ttl))
+        server.add_middleware(ModelEnrichmentMiddleware())
         logger.info(
             "Model description enrichment enabled (TTL: %ss)",
             deapi_settings.model_cache_ttl,

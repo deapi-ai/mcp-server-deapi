@@ -27,6 +27,16 @@ def _no_client_icon_fetch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_model_catalogue():
+    """Every test starts with no catalogue cached and no cards loaded for its call."""
+    from deapi_mcp.middleware import clear_model_caches
+
+    clear_model_caches()
+    yield
+    clear_model_caches()
+
+
+@pytest.fixture(autouse=True)
 def _no_live_key_check(monkeypatch):
     """Tests carry made-up keys and must never ask the real API about them.
 

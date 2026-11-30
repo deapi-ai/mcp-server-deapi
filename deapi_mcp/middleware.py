@@ -8,21 +8,14 @@ get_available_models first.
 Opt-in via DEAPI_ENRICH_TOOL_DESCRIPTIONS=true env var.
 """
 
-import asyncio
-import hashlib
-import hmac
 import logging
-import secrets
-import time
-from collections import OrderedDict
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, cast
+from contextvars import ContextVar
+from typing import Any, Dict, Iterable, List, Optional, Sequence, cast
 
 import mcp.types as mt
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import Tool
 
-from .auth import current_deapi_token
 from .observability import errors_tolerated
 from .schemas import ModelInfo
 
@@ -66,159 +59,89 @@ INFERENCE_TYPE_TO_TOOLS: Dict[str, List[str]] = {
 
 
 # ---------------------------------------------------------------------------
-# Model cache
+# Model catalogue (the deAPI SDK's shared ModelCardCache)
 # ---------------------------------------------------------------------------
+#
+# The catalogue lives in the SDK's ModelCardCache (``deapi_client.CARDS``): one per account,
+# keyed by an HMAC of the key, LRU-bounded, refreshed after ``model_cache_ttl``, a slug
+# missing from it refetched at most once per 30 s, and a failed fetch retried after five
+# minutes while the previous catalogue is served. Card defaulting in the SDK's typed
+# methods reads the same catalogue, so one tool call fetches it at most once.
+#
+# What this module keeps is the catalogue's cards for the current tool call (or tools/list
+# request): ``ensure_model_cache`` loads them from the SDK cache, ``get_cached_model`` reads
+# them. They live in a ContextVar, so a call only ever sees its own account's cards.
+
+_call_models: ContextVar[Dict[str, ModelInfo]] = ContextVar("deapi_call_models")
 
 
-@dataclass
-class _ModelCache:
-    """One account's model catalogue, indexed by tool name and by slug."""
-
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    tool_models: Dict[str, List[ModelInfo]] = field(default_factory=dict)
-    models_by_slug: Dict[str, ModelInfo] = field(default_factory=dict)
-    enrichments: Dict[str, str] = field(default_factory=dict)
-    # None = never. Not 0.0: monotonic() counts from boot, so on a host up for less
-    # than the TTL a 0.0 stamp would read as a fresh fetch.
-    last_fetched: Optional[float] = None
-    last_miss_refresh: Optional[float] = None
-    key: str = ""
-
-    def is_stale(self, ttl: float) -> bool:
-        return self.last_fetched is None or (time.monotonic() - self.last_fetched) > ttl
+def _models_of_call() -> Dict[str, ModelInfo]:
+    return _call_models.get({})
 
 
-DEFAULT_CACHE_TTL = 300.0
-# A model missing from a fresh catalogue (e.g. just granted to the account)
-# triggers a refetch at most this often, so unknown slugs cannot flood the API.
-MISS_REFRESH_INTERVAL = 30.0
-MAX_CACHED_USERS = 1000
-# Tokens whose catalogue has not been fetched successfully yet. Any string is
-# accepted as a bearer token, so these are kept apart: random tokens can only
-# churn this small pool, never evict users whose catalogue loaded.
-MAX_UNCONFIRMED_USERS = 256
+def remember_models(models: Iterable[ModelInfo]) -> None:
+    """Make ``models`` the cards this call knows, besides those it already had."""
+    _call_models.set({**_models_of_call(), **{model.slug: model for model in models}})
 
 
-def _set_bounded(
-    entries: "OrderedDict[str, _ModelCache]", key: str, cache: _ModelCache, limit: int
-) -> None:
-    entries[key] = cache
-    while len(entries) > limit:
-        entries.popitem(last=False)
+def forget_models() -> None:
+    """Forget the cards this call loaded (the SDK cache itself is left as it is)."""
+    _call_models.set({})
 
 
-class _PerUserCaches:
-    """One catalogue per deAPI token, least recently used evicted first.
+def clear_model_caches() -> None:
+    """Empty the process-wide catalogue cache and this call's cards (tests, admin)."""
+    from .deapi_client import CARDS
 
-    Accounts do not all see the same models, so a catalogue fetched with one
-    user's token must never describe or default another user's calls. Entries
-    are keyed by an HMAC of the token under a per-process random key, so the
-    raw token is never held as a key and the key means nothing outside this
-    process. An entry joins the main pool only once a fetch with its token
-    succeeds (``confirm``).
-    """
-
-    def __init__(
-        self,
-        max_entries: int = MAX_CACHED_USERS,
-        max_unconfirmed: int = MAX_UNCONFIRMED_USERS,
-    ) -> None:
-        self.max_entries = max_entries
-        self.max_unconfirmed = max_unconfirmed
-        self._entries: "OrderedDict[str, _ModelCache]" = OrderedDict()
-        self._unconfirmed: "OrderedDict[str, _ModelCache]" = OrderedDict()
-        self._hmac_key = secrets.token_bytes(32)
-
-    def _user_key(self, token: Optional[str]) -> str:
-        if not token:
-            return ""
-        return hmac.new(self._hmac_key, token.encode(), hashlib.sha256).hexdigest()
-
-    def current(self) -> _ModelCache:
-        """The cache of the user whose token is on the current request."""
-        key = self._user_key(current_deapi_token.get())
-        cache = self._entries.get(key)
-        if cache is not None:
-            self._entries.move_to_end(key)
-            return cache
-        cache = self._unconfirmed.get(key)
-        if cache is not None:
-            self._unconfirmed.move_to_end(key)
-            return cache
-        cache = _ModelCache(key=key)
-        _set_bounded(self._unconfirmed, key, cache, self.max_unconfirmed)
-        return cache
-
-    def confirm(self, cache: _ModelCache) -> None:
-        """Move a cache whose fetch succeeded into the main pool."""
-        if self._unconfirmed.get(cache.key) is cache:
-            del self._unconfirmed[cache.key]
-            _set_bounded(self._entries, cache.key, cache, self.max_entries)
-
-    def __len__(self) -> int:
-        return len(self._entries)
-
-    def clear(self) -> None:
-        self._entries.clear()
-        self._unconfirmed.clear()
+    CARDS.clear()
+    forget_models()
 
 
-_caches = _PerUserCaches()
+def _as_mcp_model(model: Any) -> ModelInfo:
+    """The SDK's model card as this server's ModelInfo (typed languages and voices)."""
+    return ModelInfo.model_validate(model.model_dump())
 
 
-class _CurrentUserCache:
-    """``_cache.x`` reads and writes the calling user's ``_ModelCache``."""
+async def _load_catalogue(model: Optional[str]) -> Optional[List[ModelInfo]]:
+    """The caller's catalogue (or only ``model``'s card) from the SDK cache, else None."""
+    from .deapi_client import get_client
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(_caches.current(), name)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        setattr(_caches.current(), name, value)
-
-
-_cache = _CurrentUserCache()
-
-
-def _needs_miss_refresh(cache: _ModelCache, model: Optional[str]) -> bool:
-    return (
-        bool(model)
-        and cache.last_fetched is not None
-        and model not in cache.models_by_slug
-        and (
-            cache.last_miss_refresh is None
-            or (time.monotonic() - cache.last_miss_refresh) > MISS_REFRESH_INTERVAL
-        )
-    )
+    try:
+        # The catalogue is optional here: a failed fetch is survived, so an error it
+        # notes must not become the label of the tool call that triggered it.
+        with errors_tolerated():
+            async with get_client() as client:
+                async with client.call(write=False):
+                    if model:
+                        found = await client.sdk.models.cached_get(model)
+                        loaded = [found] if found is not None else []
+                    else:
+                        loaded = await client.sdk.models.cached_list()
+    except Exception:
+        logger.warning("Failed to load the model catalogue", exc_info=True)
+        return None
+    return [_as_mcp_model(entry) for entry in loaded]
 
 
-async def ensure_model_cache(ttl: float = DEFAULT_CACHE_TTL, model: Optional[str] = None) -> None:
-    """Populate or refresh the caller's model cache when it is older than ``ttl``.
+async def ensure_model_cache(model: Optional[str] = None) -> None:
+    """Load the caller's model cards for this call from the shared catalogue cache.
 
     Tools call this before reading a card, so a call that arrives before any
     tools/list — or right after a restart — still resolves the model's own
-    defaults instead of guessing. Passing ``model`` also refetches a fresh
-    catalogue that lacks that slug (at most once per MISS_REFRESH_INTERVAL),
-    so a model the account gained since the last fetch is found. A failed
-    fetch is logged and stamped like a refresh, so an unreachable catalogue
-    is retried once per TTL rather than on every call.
+    defaults instead of guessing. With ``model``, only that card is loaded (or
+    forgotten, when the account does not have it); a slug missing from the catalogue
+    refetches it (at most once per 30 s), so a model the account gained since the last
+    fetch is found. Without, the whole catalogue is. A failed fetch is logged and
+    survived: the tool then sends what the caller set and the API's validation answers.
     """
-    cache = _caches.current()
-    if not cache.is_stale(ttl) and not _needs_miss_refresh(cache, model):
+    loaded = await _load_catalogue(model)
+    if loaded is None:
         return
-    async with cache.lock:
-        stale = cache.is_stale(ttl)
-        if not stale and not _needs_miss_refresh(cache, model):
-            return
-        if not stale:
-            cache.last_miss_refresh = time.monotonic()
-        try:
-            # The catalogue is optional here: a failed fetch is survived, so an error
-            # it notes must not become the label of the tool call that triggered it.
-            with errors_tolerated():
-                await _fetch_and_index_models(cache)
-        except Exception:
-            logger.warning("Failed to fetch the model catalogue", exc_info=True)
-            cache.last_fetched = time.monotonic()
+    if not model:
+        forget_models()
+    elif not loaded:
+        _call_models.set({slug: card for slug, card in _models_of_call().items() if slug != model})
+    remember_models(loaded)
 
 
 # ---------------------------------------------------------------------------
@@ -227,17 +150,12 @@ async def ensure_model_cache(ttl: float = DEFAULT_CACHE_TTL, model: Optional[str
 
 
 def get_cached_model(slug: str) -> Optional[ModelInfo]:
-    """Look up a model by slug from the cache.
+    """The card of ``slug`` loaded for this call, or None.
 
-    Returns None if the model is not in the cache (e.g., cache not yet
-    populated or model slug unknown).
+    None when the model is unknown to the account, or ``ensure_model_cache`` has not
+    loaded it (or could not) in this call.
     """
-    return cast(Optional[ModelInfo], _cache.models_by_slug.get(slug))
-
-
-def get_cached_models_for_tool(tool_name: str) -> List[ModelInfo]:
-    """Get all cached models available for a given tool name."""
-    return cast(List[ModelInfo], _cache.tool_models.get(tool_name, []))
+    return _models_of_call().get(slug)
 
 
 # ---------------------------------------------------------------------------
@@ -664,50 +582,34 @@ def _build_enrichment_block(models: List[ModelInfo]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Model fetching & indexing
+# Tool descriptions from the catalogue
 # ---------------------------------------------------------------------------
 
 
-async def _fetch_and_index_models(cache: Optional[_ModelCache] = None) -> None:
-    """Fetch the caller's models from deAPI and index them by tool name."""
-    from .deapi_client import get_client
-
-    if cache is None:
-        cache = _caches.current()
-
-    async with get_client() as client:
-        response = await client.get_models()
-
+def models_by_tool(models: List[ModelInfo]) -> Dict[str, List[ModelInfo]]:
+    """The catalogue's models listed under each tool that serves their inference types."""
     tool_models: Dict[str, List[ModelInfo]] = {}
-    for model in response.data:
+    for model in models:
         inference_types = model.inference_types
         if isinstance(inference_types, list):
             for itype in inference_types:
-                tool_names = INFERENCE_TYPE_TO_TOOLS.get(itype, [])
-                for tool_name in tool_names:
+                for tool_name in INFERENCE_TYPE_TO_TOOLS.get(itype, []):
                     listed = tool_models.setdefault(tool_name, [])
                     # Two types can route to one tool (video2desc, video_file2desc);
                     # list the model once.
                     if model not in listed:
                         listed.append(model)
+    return tool_models
 
+
+def build_enrichments(models: List[ModelInfo]) -> Dict[str, str]:
+    """The text appended to each tool's description: the models it takes, with their specs."""
     enrichments: Dict[str, str] = {}
-    for tool_name, models in tool_models.items():
-        block = _build_enrichment_block(models)
+    for tool_name, listed in models_by_tool(models).items():
+        block = _build_enrichment_block(listed)
         if block:
             enrichments[tool_name] = block
-
-    cache.tool_models = tool_models
-    cache.models_by_slug = {m.slug: m for m in response.data}
-    cache.enrichments = enrichments
-    cache.last_fetched = time.monotonic()
-    _caches.confirm(cache)
-
-    logger.info(
-        "Model cache refreshed: %d models indexed across %d tools",
-        sum(len(m) for m in tool_models.values()),
-        len(enrichments),
-    )
+    return enrichments
 
 
 # ---------------------------------------------------------------------------
@@ -719,17 +621,9 @@ class ModelEnrichmentMiddleware(Middleware):
     """Middleware that enriches tool descriptions with available model info.
 
     Intercepts tools/list responses and appends model specs (slugs, parameter
-    limits, guidance requirements) to each tool's description. Uses a TTL-based
-    cache to avoid fetching models on every request.
+    limits, guidance requirements) to each tool's description, from the caller's
+    catalogue in the shared cache (fetched at most once per TTL per account).
     """
-
-    def __init__(self, ttl: float = DEFAULT_CACHE_TTL):
-        super().__init__()
-        self._ttl = ttl
-
-    async def _ensure_cache_fresh(self) -> None:
-        """Refresh model cache if stale."""
-        await ensure_model_cache(self._ttl)
 
     async def on_list_tools(
         self,
@@ -739,9 +633,8 @@ class ModelEnrichmentMiddleware(Middleware):
         """Enrich tool descriptions with available model information."""
         tools = await call_next(context)
 
-        await self._ensure_cache_fresh()
-
-        enrichments = _caches.current().enrichments
+        models = await _load_catalogue(None)
+        enrichments = build_enrichments(models) if models else {}
         if not enrichments:
             return tools
 

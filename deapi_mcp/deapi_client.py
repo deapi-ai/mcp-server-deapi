@@ -35,6 +35,7 @@ from .schemas import (
     BalanceResponse,
     JobRequestResponse,
     JobStatusResponse,
+    ModelInfo,
     ModelsResponse,
 )
 from .webhooks import get_job_registry, internal_webhooks_enabled
@@ -69,7 +70,7 @@ WRITE_MAX_RETRIES = 1
 # of its key) is fetched once and shared by every tool call of that account, for card
 # defaults and for the model list in the tool descriptions. A failed fetch is retried
 # after five minutes, serving the previous catalogue meanwhile.
-CARDS = ModelCardCache(retry_cooldown=300.0)
+CARDS = ModelCardCache(ttl=settings.model_cache_ttl, retry_cooldown=300.0)
 
 # Multipart uploads in either shape httpx accepts: a mapping of field name to
 # (filename, content, mime type), or a sequence of (field name, that tuple) pairs,
@@ -78,9 +79,6 @@ UploadPart = Tuple[str, Union[bytes, IO[bytes]], str]
 UploadFiles = Union[Mapping[str, UploadPart], Sequence[Tuple[str, UploadPart]]]
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
-
-# The models endpoint caps `limit` at 50 server-side.
-MODELS_PAGE_SIZE = 50
 
 
 def webhook_payload_fields(
@@ -401,19 +399,14 @@ class DeapiClient:
         return BalanceResponse(**await self._request(method="GET", endpoint="account/balance"))
 
     async def get_models(self) -> ModelsResponse:
-        """Every model of the account, read through the raw path page by page."""
-        response = ModelsResponse(
-            **await self._request(
-                method="GET", endpoint="models", params={"limit": MODELS_PAGE_SIZE}
-            )
-        )
-        last_page = response.meta.last_page if response.meta else None
-        for page in range(2, (last_page or 1) + 1):
-            more = await self._request(
-                method="GET", endpoint="models", params={"limit": MODELS_PAGE_SIZE, "page": page}
-            )
-            response.data.extend(ModelsResponse(**more).data)
-        return response
+        """Every model of the account, from the shared catalogue cache.
+
+        The SDK fetches the catalogue (every page) once per account and TTL and shares it
+        with card defaulting and the tool descriptions, so a warm cache costs no request.
+        """
+        async with self.call(write=False):
+            models = await self.sdk.models.cached_list()
+        return ModelsResponse(data=[ModelInfo.model_validate(m.model_dump()) for m in models])
 
     async def calculate_price(
         self,

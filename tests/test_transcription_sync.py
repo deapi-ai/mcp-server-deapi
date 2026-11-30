@@ -312,35 +312,18 @@ async def test_tools_are_registered_and_describe_when_to_pick_sync():
     assert sync.parameters["properties"]["ts_level"]["anyOf"][0]["enum"] == ["segment", "word"]
 
 
-async def test_the_sync_model_is_listed_on_the_sync_tools_only():
+def test_the_sync_model_is_listed_on_the_sync_tools_only():
     """The catalogue types the sync model audio_sync2text; the async tools must not offer it."""
-    from unittest.mock import AsyncMock
+    from deapi_mcp.middleware import build_enrichments, models_by_tool
+    from deapi_mcp.schemas import ModelInfo
 
-    from deapi_mcp.middleware import _cache, _fetch_and_index_models
-    from deapi_mcp.schemas import ModelInfo, ModelsResponse
-
-    catalogue = ModelsResponse(
-        data=[
-            ModelInfo(name="Fluid", slug="FluidSpeechPro", inference_types=["audio_sync2text"]),
-            ModelInfo(
-                name="Whisper", slug="WhisperLargeV3Ct2", inference_types=["audio_file2text"]
-            ),
-        ]
-    )
-    client = AsyncMock()
-    client.get_models = AsyncMock(return_value=catalogue)
-    client.__aenter__ = AsyncMock(return_value=client)
-    client.__aexit__ = AsyncMock(return_value=False)
-
-    try:
-        with patch("deapi_mcp.deapi_client.get_client", return_value=client):
-            await _fetch_and_index_models()
-        for tool in ("audio_transcription_sync", "audio_transcription_sync_price"):
-            assert [m.slug for m in _cache.tool_models[tool]] == ["FluidSpeechPro"]
-            assert "`FluidSpeechPro`" in _cache.enrichments[tool]
-        assert [m.slug for m in _cache.tool_models["audio_transcription"]] == ["WhisperLargeV3Ct2"]
-    finally:
-        _cache.tool_models.clear()
-        _cache.models_by_slug.clear()
-        _cache.enrichments.clear()
-        _cache.last_fetched = None
+    catalogue = [
+        ModelInfo(name="Fluid", slug="FluidSpeechPro", inference_types=["audio_sync2text"]),
+        ModelInfo(name="Whisper", slug="WhisperLargeV3Ct2", inference_types=["audio_file2text"]),
+    ]
+    tools = models_by_tool(catalogue)
+    enrichments = build_enrichments(catalogue)
+    for tool in ("audio_transcription_sync", "audio_transcription_sync_price"):
+        assert [m.slug for m in tools[tool]] == ["FluidSpeechPro"]
+        assert "`FluidSpeechPro`" in enrichments[tool]
+    assert [m.slug for m in tools["audio_transcription"]] == ["WhisperLargeV3Ct2"]

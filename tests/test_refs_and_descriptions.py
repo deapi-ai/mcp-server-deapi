@@ -13,11 +13,11 @@ import pytest
 
 from deapi_mcp.middleware import (
     INFERENCE_TYPE_TO_TOOLS,
-    _cache,
-    _fetch_and_index_models,
     _format_model_info,
+    build_enrichments,
+    models_by_tool,
 )
-from deapi_mcp.schemas import ModelInfo, ModelsResponse, ToolResult
+from deapi_mcp.schemas import ModelInfo, ToolResult
 
 
 def b64(mime: str, raw: bytes) -> str:
@@ -381,24 +381,12 @@ class TestEnrichment:
         assert "presets: fast|balanced|detail" in line
         assert "video≤7200s" in line
 
-    async def test_model_with_both_description_types_is_listed_once(self):
-        client = AsyncMock()
-        client.get_models = AsyncMock(return_value=ModelsResponse(data=[MARLIN]))
-        client.__aenter__ = AsyncMock(return_value=client)
-        client.__aexit__ = AsyncMock(return_value=False)
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=client):
-            await _fetch_and_index_models()
-
-        try:
-            for tool in ("video_description", "video_description_price"):
-                assert [m.slug for m in _cache.tool_models[tool]] == ["Marlin_2B"]
-                assert _cache.enrichments[tool].count("Marlin_2B") == 1
-        finally:
-            _cache.tool_models.clear()
-            _cache.models_by_slug.clear()
-            _cache.enrichments.clear()
-            _cache.last_fetched = None
+    def test_model_with_both_description_types_is_listed_once(self):
+        tools = models_by_tool([MARLIN])
+        enrichments = build_enrichments([MARLIN])
+        for tool in ("video_description", "video_description_price"):
+            assert [m.slug for m in tools[tool]] == ["Marlin_2B"]
+            assert enrichments[tool].count("Marlin_2B") == 1
 
 
 def test_every_mapped_tool_is_registered():

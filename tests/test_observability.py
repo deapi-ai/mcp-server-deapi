@@ -208,29 +208,18 @@ def test_errors_tolerated_discards_only_its_own_notes(call):
 
 
 async def test_failed_catalogue_fetch_does_not_label_the_call(call):
-    from deapi_mcp.auth import current_deapi_token
-    from deapi_mcp.middleware import _caches, ensure_model_cache
+    from deapi_mcp.middleware import clear_model_caches, ensure_model_cache
+    from tests.golden_harness import fake_deapi
 
-    client = AsyncMock()
-    client.__aenter__ = AsyncMock(return_value=client)
-    client.__aexit__ = AsyncMock(return_value=None)
-
-    async def get_models():
-        # Built during the fetch, as the client does, so the note lands in the block.
-        raise DeapiAPIError("down", 503, None)
-
-    client.get_models = AsyncMock(side_effect=get_models)
-
-    _caches.clear()
-    reset = current_deapi_token.set("token-observability-0123")
+    clear_model_caches()
+    down = {"GET models": [(503, {"message": "down"}, {})] * 8}
     try:
-        with patch("deapi_mcp.deapi_client.get_client", return_value=client):
+        with fake_deapi("token-observability-0123", errors=down) as api:
             await ensure_model_cache()
     finally:
-        current_deapi_token.reset(reset)
-        _caches.clear()
+        clear_model_caches()
 
-    assert client.get_models.await_count == 1
+    assert any(r["path"] == "models" for r in api.requests)
     assert call.api_status is None
     # A job that then completes with neither result nor result_url is still our defect.
     assert classify({"success": False, "error": "empty"}, call, None) == "internal_error"

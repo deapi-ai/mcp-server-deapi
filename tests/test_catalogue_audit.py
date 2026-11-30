@@ -12,7 +12,7 @@ import pytest
 from deapi_sdk import ValidationError
 
 from deapi_mcp.api_errors import api_error
-from deapi_mcp.middleware import _cache, _format_model_info
+from deapi_mcp.middleware import _format_model_info, forget_models, remember_models
 from deapi_mcp.schemas import LanguageInfo, ModelInfo, ToolResult, VoiceInfo
 from deapi_mcp.tools._responses import build_job_response, build_price_response
 
@@ -83,8 +83,7 @@ def make_client():
 @contextmanager
 def tool_env(module, *cards, result=None):
     """A mock client, a cache holding `cards`, and polling that returns `result`."""
-    for c in cards:
-        _cache.models_by_slug[c.slug] = c
+    remember_models(cards)
     client = make_client()
     polling = MagicMock()
     polling.poll_until_complete = AsyncMock(
@@ -99,8 +98,7 @@ def tool_env(module, *cards, result=None):
             client.ensure = ensure
             yield client
     finally:
-        for c in cards:
-            _cache.models_by_slug.pop(c.slug, None)
+        forget_models()
 
 
 B64_AUDIO = "data:audio/mpeg;base64,AAAA"
