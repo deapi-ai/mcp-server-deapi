@@ -17,7 +17,6 @@ from ..utils import (
 )
 from ._price_helpers import (
     resolve_from_card,
-    upscale_factor_error,
 )
 from ._responses import build_job_response, build_price_response, input_error_response
 
@@ -891,7 +890,7 @@ async def video_upscale(
         Optional[int],
         Field(
             ge=1,
-            description="Upscale factor, only for models with a 'scale' range in the model list. Unset, those models use their smallest factor. Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and refuse this field",
+            description="Upscale factor, only for models with a 'scale' range in the model list. Unset, those models use their default factor (else the smallest). Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and the API refuses this field for them",
         ),
     ] = None,
     webhook_url: Annotated[
@@ -923,13 +922,9 @@ async def video_upscale(
         async with client:
             upload = await prepare_video_upload_async(video, "video")
 
-            # The SDK fills an unset scale from the card (the smallest of a ranged
-            # model's factors); a model with a fixed factor refuses one.
-            await ensure_model_cache(model=model)
-            error = upscale_factor_error(model, scale)
-            if error:
-                return input_error_response(error)
-
+            # An unset scale the SDK fills from the card (its default factor, else the
+            # smallest of the range); a model with a fixed factor gets none, and the API
+            # refuses one given for it.
             job_id = await client.submit(
                 lambda webhook: client.sdk.video.upscale(
                     video=sdk_file(upload), model=model, scale=scale, **webhook
@@ -978,7 +973,7 @@ async def video_upscale_price(
         Optional[int],
         Field(
             ge=1,
-            description="Upscale factor, only for models with a 'scale' range in the model list. Unset, those models use their smallest factor. Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and refuse this field",
+            description="Upscale factor, only for models with a 'scale' range in the model list. Unset, those models use their default factor (else the smallest). Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and the API refuses this field for them",
         ),
     ] = None,
     duration: Annotated[
@@ -1003,11 +998,7 @@ async def video_upscale_price(
                 return input_error_response(
                     "Pass the video, or its width, height and duration: the price follows its size and length."
                 )
-            await ensure_model_cache(model=model)
-            error = upscale_factor_error(model, scale)
-            if error:
-                return input_error_response(error)
-
+            # The quote gets the scale the job would: the SDK fills it the same way.
             source: dict[str, Any] = {"width": width, "height": height}
             if video:
                 source = {"video": sdk_file(await prepare_video_upload_async(video, "video"))}

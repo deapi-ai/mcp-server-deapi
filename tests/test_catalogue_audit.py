@@ -288,16 +288,27 @@ class TestVideoUpscale:
 
         assert api.fields("videos/upscales")["scale"] == "2"
 
-    async def test_fixed_model_refuses_a_scale(self):
-        """...and a model with neither rejects it."""
+    async def test_fixed_model_gets_no_scale_and_a_given_one_is_sent(self):
+        """...a model with neither gets none, and one the caller gives is the API's to refuse."""
         from deapi_mcp.tools.video import video_upscale
 
-        with tool_env("video", ESRGAN_X4) as client:
-            out = await video_upscale(video=B64_VIDEO, model=ESRGAN_X4.slug, scale=4)
+        with api_env("video", ESRGAN_X4) as api:
+            await video_upscale(video=B64_VIDEO, model=ESRGAN_X4.slug)
+            assert "scale" not in api.fields("videos/upscales")
+            await video_upscale(video=B64_VIDEO, model=ESRGAN_X4.slug, scale=4)
+            assert api.fields("videos/upscales")["scale"] == "4"
 
-        assert out["success"] is False
-        assert "fixed upscale factor" in out["error"]
-        client.submit.assert_not_called()
+    async def test_the_cards_default_scale_wins_over_the_smallest(self):
+        from deapi_mcp.tools.video import video_upscale, video_upscale_price
+
+        card = FLASHVSR.model_copy(deep=True)
+        card.info["defaults"] = {"scale": 4}
+        with api_env("video", card) as api:
+            await video_upscale(video=B64_VIDEO, model=card.slug)
+            await video_upscale_price(model=card.slug, width=640, height=360, duration=5)
+
+        assert api.fields("videos/upscales")["scale"] == "4"
+        assert api.fields("videos/upscales/price")["scale"] == 4
 
     async def test_price_can_read_the_video(self):
         from deapi_mcp.tools.video import video_upscale_price

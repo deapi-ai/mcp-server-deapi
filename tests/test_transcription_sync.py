@@ -147,12 +147,15 @@ async def test_include_ts_alone_leaves_the_level_to_the_api(api):
     assert recorder.form() == {"model": DEFAULT_SYNC_TRANSCRIPTION_MODEL, "include_ts": "1"}
 
 
-async def test_an_answer_without_a_transcript_is_a_failure(api):
-    api(200, {"data": {"request_id": "r"}})
+@pytest.mark.parametrize("body", [{}, {"transcription": None}, {"transcription": ""}])
+async def test_an_empty_transcript_is_an_empty_result(api, body):
+    """A clip with no speech: the SDK reads a missing or null transcript as ""."""
+    api(200, {"data": {"request_id": "r", **body}})
 
     result = await audio_transcription_sync(audio=AUDIO)
 
-    assert result["success"] is False
+    assert result["success"] is True
+    assert result["result"] == ""
 
 
 # --- price ---------------------------------------------------------------------------------------

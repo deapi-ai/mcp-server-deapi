@@ -323,15 +323,11 @@ async def audio_transcription_sync(
                     ts_level=ts_level or None,
                 )
 
-            if "transcription" not in done.model_fields_set:
-                return {
-                    "success": False,
-                    "error": "The API answered without a transcript.",
-                }
+            # An empty, null or missing transcript is "" (a clip with no speech).
             data = done.model_dump(exclude_unset=True)
             result: dict[str, Any] = {
                 "success": True,
-                "result": data["transcription"],
+                "result": done.transcription,
                 "request_id": data.get("request_id"),
             }
             for key in ("language", "duration", "price", "ts_level", "segments"):
@@ -1038,6 +1034,12 @@ async def text_to_music_price(
         Optional[int],
         Field(ge=1, description="Inference steps. Leave unset when the model fixes it"),
     ] = None,
+    audio_format: Annotated[
+        Optional[str],
+        Field(
+            description="Output format the job will use (the longest duration the API accepts can depend on it). Leave unset for the model's own default"
+        ),
+    ] = None,
 ) -> dict[str, Any]:
     """Calculate price for text-to-music generation.
 
@@ -1056,7 +1058,10 @@ async def text_to_music_price(
                 )
             price = await client.quote(
                 lambda: client.sdk.audio.compose_price(
-                    model=model, duration=duration, inference_steps=inference_steps
+                    model=model,
+                    duration=duration,
+                    inference_steps=inference_steps,
+                    format=audio_format or _music_format_default(model),
                 ),
                 model=model,
             )

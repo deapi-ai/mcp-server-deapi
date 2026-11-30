@@ -2,8 +2,8 @@
 
 The cards of the current call come from ``ensure_model_cache`` (the SDK's shared
 catalogue cache). The SDK's typed methods fill unset card-driven parameters
-themselves; these helpers cover what the tools decide on top of that (the TTS
-voice of a language, the upscale factor of a ranged model, an edit's steps). No
+themselves; these helpers cover what the tools decide on top of that (music's
+pinned steps and guidance, a text-to-video quote's size). No
 single number suits every model: a ``steps`` of 20 is over the limit on
 Flux1schnell (max 10) and Flux_2_Klein (fixed at 4), and the video models each
 fix ``fps`` at a different value.
@@ -46,22 +46,6 @@ def feature_enabled(model_slug: str, feature: str) -> bool:
     """
     value = get_model_features(model_slug).get(feature)
     return value is not None and str(value).lower() in ("1", "true")
-
-
-def upscale_factor_error(model_slug: str, scale: Optional[int]) -> Optional[str]:
-    """Why a video upscale may not take ``scale``, or None.
-
-    A model that publishes neither `min_scale` nor `max_scale` has a fixed factor and
-    rejects the field (the video upscale endpoint's rules). A ranged model requires it,
-    and the SDK fills an unset one from the card. With no card the caller's value is
-    passed through for the API to judge.
-    """
-    if scale is None or get_cached_model(model_slug) is None:
-        return None
-    limits = get_model_limits(model_slug)
-    if limits.get("min_scale") is None and limits.get("max_scale") is None:
-        return f"{model_slug} has a fixed upscale factor and does not take 'scale'; leave it unset."
-    return None
 
 
 def resolve_from_card(model_slug: str, user_params: Dict[str, Any]) -> Dict[str, Any]:

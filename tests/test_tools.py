@@ -666,7 +666,19 @@ class TestTextToMusicPrice:
         assert "price" in result
 
         sent = fake_api.fields("audio/music/price")
-        assert sent == {"model": "test-music-model", "duration": 60, "inference_steps": 32}
+        # No card: the format falls back as for the job (mp3, which every model emits)
+        assert sent == {
+            "model": "test-music-model",
+            "duration": 60,
+            "inference_steps": 32,
+            "format": "mp3",
+        }
+
+    async def test_format_is_passed_through(self, fake_api):
+        from deapi_mcp.tools.audio import text_to_music_price
+
+        await text_to_music_price(model="m", duration=60, inference_steps=8, audio_format="flac")
+        assert fake_api.fields("audio/music/price")["format"] == "flac"
 
     async def test_optional_params(self, fake_api):
         from deapi_mcp.tools.audio import text_to_music_price
