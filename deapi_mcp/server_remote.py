@@ -431,12 +431,23 @@ def build_app() -> Starlette:
     return create_app(mcp)
 
 
-def main() -> None:
-    """Entry point for the MCP server (used by console_scripts and __main__)."""
-    # Configure logging
+# The HTTP client logs every request URL at INFO. Those include the result and media URLs of
+# users' jobs, which can carry access tokens, so its loggers only report warnings.
+QUIET_LOGGERS = ("httpx", "httpcore")
+
+
+def configure_logging() -> None:
+    """The server's log: INFO for its own lines, WARNING for the HTTP client's."""
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     )
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def main() -> None:
+    """Entry point for the MCP server (used by console_scripts and __main__)."""
+    configure_logging()
 
     host = os.getenv("MCP_HOST", "0.0.0.0")
     port = env_int("MCP_PORT", 8000)
