@@ -285,10 +285,10 @@ class TestVideoUpscale:
         """Video upscale: a model with min/max_scale requires `scale`."""
         from deapi_mcp.tools.video import video_upscale
 
-        with tool_env("video", FLASHVSR) as client:
+        with api_env("video", FLASHVSR) as api:
             await video_upscale(video=B64_VIDEO, model=FLASHVSR.slug)
 
-        assert client.submit_job.call_args.kwargs["data"]["scale"] == "2"
+        assert api.fields("videos/upscales")["scale"] == "2"
 
     async def test_fixed_model_refuses_a_scale(self):
         """...and a model with neither rejects it."""
@@ -314,11 +314,11 @@ class TestVideoGeneration:
     async def test_enhance_prompt_is_forwarded(self):
         from deapi_mcp.tools.video import text_to_video
 
-        with tool_env("video") as client:
+        with api_env("video") as api:
             await text_to_video(prompt="a fox", model="m", enhance_prompt=True)
 
-        sent = client.submit_job.call_args.kwargs["data"]
-        assert sent["enhance_prompt"] == "1"
+        sent = api.fields("videos/generations")
+        assert sent["enhance_prompt"] is True
         assert "return_result_in_response" not in sent
 
     async def test_job_failure_keeps_the_actionable_fields(self):

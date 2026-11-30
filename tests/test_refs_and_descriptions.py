@@ -26,7 +26,7 @@ def b64(mime: str, raw: bytes) -> str:
 
 
 IMG_A = b64("image/png", b"image-a")
-IMG_B = b64("image/png", b"image-b")
+IMG_B = b64("image/png", b"image-bb")
 VID = b64("video/mp4", b"video")
 AUD = b64("audio/mpeg", b"audio")
 
@@ -108,23 +108,32 @@ def make_client():
 
 @contextmanager
 def patched_video(result=None):
-    """Run a deapi_mcp.tools.video tool against a mock client; yields the client."""
-    client = make_client()
+    """Run a deapi_mcp.tools.video tool against a fake deAPI; yields it (polling stubbed)."""
     polling = MagicMock()
     polling.poll_until_complete = AsyncMock(
         return_value=result or ToolResult(success=True, result_url="https://r/v.mp4")
     )
     with (
-        patch("deapi_mcp.tools.video.get_client", return_value=client),
+        fake_deapi("tok-video") as api,
         patch("deapi_mcp.tools.video.PollingManager", return_value=polling),
         patch("deapi_mcp.tools.video.ensure_model_cache", new=AsyncMock()),
     ):
-        yield client
+        yield api
 
 
-def file_fields(client) -> list:
+def job_request(api) -> dict:
+    """The job request the tool sent (its only POST)."""
+    (job,) = [r for r in api.requests if r["method"] == "POST"]
+    return job
+
+
+def file_fields(api) -> list:
     """The multipart field names, in the order they were sent."""
-    return [name for name, _ in client.submit_job.call_args.kwargs["files"]]
+    return [f["field"] for f in job_request(api).get("files", [])]
+
+
+def nothing_submitted(api) -> bool:
+    return not [r for r in api.requests if r["method"] == "POST"]
 
 
 # =============================================================================
@@ -147,16 +156,16 @@ class TestImageToVideoReferences:
             )
 
         assert result["success"] is True
-        kwargs = client.submit_job.call_args.kwargs
-        assert kwargs["endpoint"] == "videos/animations"
+        assert job_request(client)["path"] == "videos/animations"
+        # Each part is numbered in its list's order (the SDK sends ref_images[0], [1], ...).
         assert file_fields(client) == [
-            "ref_images[]",
-            "ref_images[]",
-            "ref_videos[]",
-            "ref_audios[]",
+            "ref_images[0]",
+            "ref_images[1]",
+            "ref_videos[0]",
+            "ref_audios[0]",
         ]
-        images = [f for name, f in kwargs["files"] if name == "ref_images[]"]
-        assert [f[1].getvalue() for f in images] == [b"image-a", b"image-b"]
+        sizes = [f["size"] for f in job_request(client)["files"][:2]]
+        assert sizes == [len(b"image-a"), len(b"image-bb")]
         assert "first_frame_image" not in file_fields(client)
 
     async def test_keyframe_mode_is_unchanged(self):
@@ -186,7 +195,7 @@ class TestImageToVideoReferences:
 
         assert result["success"] is False
         assert needle in result["error"]
-        client.submit_job.assert_not_called()
+        assert nothing_submitted(client)
 
 
 class TestImageToVideoPriceRefCounts:
@@ -232,10 +241,10 @@ class TestVideoDescription:
                 include_metadata=True,
             )
 
-        kwargs = client.submit_job.call_args.kwargs
-        assert kwargs["endpoint"] == "videos/descriptions"
-        assert kwargs["files"] is None
-        assert kwargs["data"] == {
+        job = job_request(client)
+        assert job["path"] == "videos/descriptions"
+        assert "files" not in job
+        assert job["form"] == {
             "model": "Marlin_2B",
             "video_url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
             "preset": "detail",
@@ -252,10 +261,9 @@ class TestVideoDescription:
         with patched_video(ToolResult(success=True, result_url="u")) as client:
             await video_description(model=MARLIN.slug, video_file=VID)
 
-        kwargs = client.submit_job.call_args.kwargs
-        assert list(kwargs["files"]) == ["video_file"]
-        assert "video_url" not in kwargs["data"]
-        assert "preset" not in kwargs["data"]  # unset: the API pins the model default
+        assert file_fields(client) == ["video_file"]
+        assert "video_url" not in job_request(client)["multipart"]
+        assert "preset" not in job_request(client)["multipart"]  # unset: the model default
 
     async def test_uses_video_polling(self):
         from deapi_mcp.tools.video import video_description
@@ -288,7 +296,7 @@ class TestVideoDescription:
 
         assert result["success"] is False
         assert needle in result["error"]
-        client.submit_job.assert_not_called()
+        assert nothing_submitted(client)
 
     async def test_rejects_an_unknown_preset_by_signature(self):
         """The preset is a closed enum on the API; the tool schema says so up front."""
@@ -352,7 +360,7 @@ class TestVideoDescriptionPrice:
 
         assert result["success"] is False
         assert needle in result["error"]
-        client.calculate_price.assert_not_called()
+        assert nothing_submitted(client)
 
 
 # =============================================================================

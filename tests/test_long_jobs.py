@@ -130,7 +130,7 @@ class TestInProgressAnswer:
         client = AsyncMock()
         client.__aenter__ = AsyncMock(return_value=client)
         client.__aexit__ = AsyncMock(return_value=False)
-        client.submit_job = AsyncMock(return_value=MagicMock(data=MagicMock(request_id="job-4")))
+        client.submit = AsyncMock(return_value="job-4")
         polling = MagicMock()
         polling.poll_until_complete = AsyncMock(
             return_value=ToolResult(success=True, in_progress=True, job_id="job-4")

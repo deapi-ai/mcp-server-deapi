@@ -2,7 +2,6 @@
 
 from typing import Annotated, Any, List, Literal, Optional
 
-from deapi_sdk import form_bool
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
@@ -18,7 +17,7 @@ from ..utils import (
 )
 from ._price_helpers import (
     resolve_from_card,
-    resolve_upscale_factor,
+    upscale_factor_error,
 )
 from ._responses import build_job_response, build_price_response, input_error_response
 
@@ -164,62 +163,55 @@ async def image_to_video(
     try:
         client = get_client()
         async with client:
-            # A list of (field, file) pairs: the API reads repeated `ref_images[]`
-            # parts as an array, in the order sent — and that order
-            # is what binds each file to its <Picture N> / <Video N> / <Audio N> tag.
-            files = []
+            # The order of each reference list is what binds each file to its
+            # <Picture N> / <Video N> / <Audio N> tag; the SDK numbers the parts so.
+            uploads = []
+            first = last = None
             if first_frame_image:
-                files.append(
-                    await prepare_image_upload_async(first_frame_image, "first_frame_image")
-                )
+                first = await prepare_image_upload_async(first_frame_image, "first_frame_image")
+                uploads.append(first)
             if last_frame_image:
-                files.append(await prepare_image_upload_async(last_frame_image, "last_frame_image"))
-            check_upload_budget(files)
-            for item in ref_images or []:
-                files.append(("ref_images[]", (await prepare_image_upload_async(item))[1]))
-                check_upload_budget(files)
-            for item in ref_videos or []:
-                files.append(("ref_videos[]", (await prepare_video_upload_async(item))[1]))
-                check_upload_budget(files)
-            for item in ref_audios or []:
-                files.append(("ref_audios[]", (await prepare_audio_upload_async(item))[1]))
-                check_upload_budget(files)
+                last = await prepare_image_upload_async(last_frame_image, "last_frame_image")
+                uploads.append(last)
+            check_upload_budget(uploads)
+            refs: dict[str, list[Any]] = {"ref_images": [], "ref_videos": [], "ref_audios": []}
+            for key, items, prepare in (
+                ("ref_images", ref_images, prepare_image_upload_async),
+                ("ref_videos", ref_videos, prepare_video_upload_async),
+                ("ref_audios", ref_audios, prepare_audio_upload_async),
+            ):
+                for item in items or []:
+                    upload = await prepare(item)
+                    uploads.append(upload)
+                    check_upload_budget(uploads)
+                    refs[key].append(sdk_file(upload))
 
-            # Anything unset comes from the model card: the API requires these
-            # fields and validates them against the card, and no fixed number
-            # satisfies every model (fps alone is 30 on Ltxv and 24 on Ltx2).
-            await ensure_model_cache(model=model)
-            card = resolve_from_card(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "fps": fps,
-                    "steps": steps,
-                    "guidance": guidance_scale,
-                },
-            )
-            form_data = {
-                "prompt": prompt,
-                "model": model,
-                **{key: str(value) for key, value in card.items()},
-                "seed": str(seed),
-            }
-
-            if negative_prompt:
-                form_data["negative_prompt"] = negative_prompt
-            if enhance_prompt is not None:
-                form_data["enhance_prompt"] = form_bool(enhance_prompt)
-
-            job_response = await client.submit_job(
-                endpoint="videos/animations",
-                data=form_data,
-                files=files,
+            # Unset width, height, frames, fps and steps come from the model card (the
+            # SDK fills them): the API requires them and validates them against the
+            # card, and no fixed number satisfies every model (fps alone is 30 on Ltxv
+            # and 24 on Ltx2).
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.animate(
+                    prompt=prompt,
+                    model=model,
+                    first_frame_image=sdk_file(first) if first else None,
+                    last_frame_image=sdk_file(last) if last else None,
+                    width=width,
+                    height=height,
+                    frames=frames,
+                    fps=fps,
+                    steps=steps,
+                    guidance=guidance_scale,
+                    seed=seed,
+                    negative_prompt=negative_prompt or None,
+                    enhance_prompt=enhance_prompt,
+                    **{key: files or None for key, files in refs.items()},
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -320,39 +312,27 @@ async def text_to_video(
     try:
         client = get_client()
         async with client:
-            # Anything unset comes from the model card (see image_to_video).
-            await ensure_model_cache(model=model)
-            card = resolve_from_card(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "fps": fps,
-                    "steps": steps,
-                    "guidance": guidance_scale,
-                },
-            )
-            # txt2video uses multipart/form-data
-            request_data = {
-                "prompt": prompt,
-                "model": model,
-                **{key: str(value) for key, value in card.items()},
-                "seed": str(seed),
-            }
-
-            if negative_prompt:
-                request_data["negative_prompt"] = negative_prompt
-            if enhance_prompt is not None:
-                request_data["enhance_prompt"] = form_bool(enhance_prompt)
-
-            job_response = await client.submit_job(
-                endpoint="videos/generations",
-                data=request_data,  # Use data for form-data, not json_data
+            # Unset width, height, frames, fps and steps come from the model card
+            # (the SDK fills them; see image_to_video).
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.generate(
+                    prompt=prompt,
+                    model=model,
+                    width=width,
+                    height=height,
+                    frames=frames,
+                    fps=fps,
+                    steps=steps,
+                    guidance=guidance_scale,
+                    seed=seed,
+                    negative_prompt=negative_prompt or None,
+                    enhance_prompt=enhance_prompt,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -602,53 +582,36 @@ async def audio_to_video(
     try:
         client = get_client()
         async with client:
-            # Prepare audio file upload (required)
-            audio_field, audio_tuple = await prepare_audio_upload_async(audio, "audio")
-            files = {audio_field: audio_tuple}
-
-            # Prepare optional frame images
+            sound = await prepare_audio_upload_async(audio, "audio")
+            first = last = None
             if first_frame_image:
-                ff_field, ff_tuple = await prepare_image_upload_async(
-                    first_frame_image, "first_frame_image"
-                )
-                files[ff_field] = ff_tuple
+                first = await prepare_image_upload_async(first_frame_image, "first_frame_image")
             if last_frame_image:
-                lf_field, lf_tuple = await prepare_image_upload_async(
-                    last_frame_image, "last_frame_image"
-                )
-                files[lf_field] = lf_tuple
+                last = await prepare_image_upload_async(last_frame_image, "last_frame_image")
 
-            # Anything unset comes from the model card (see image_to_video).
-            await ensure_model_cache(model=model)
-            card = resolve_from_card(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "fps": fps,
-                    "steps": steps,
-                    "guidance": guidance,
-                },
-            )
-            form_data = {
-                "prompt": prompt,
-                "model": model,
-                **{key: str(value) for key, value in card.items()},
-                "seed": str(seed),
-            }
-
-            if negative_prompt:
-                form_data["negative_prompt"] = negative_prompt
-
-            job_response = await client.submit_job(
-                endpoint="videos/audio-syncs",
-                data=form_data,
-                files=files,
+            # Unset width, height, frames, fps and steps come from the model card
+            # (the SDK fills them; see image_to_video).
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.generate_from_audio(
+                    prompt=prompt,
+                    model=model,
+                    audio=sdk_file(sound),
+                    first_frame_image=sdk_file(first) if first else None,
+                    last_frame_image=sdk_file(last) if last else None,
+                    width=width,
+                    height=height,
+                    frames=frames,
+                    fps=fps,
+                    steps=steps,
+                    guidance=guidance,
+                    seed=seed,
+                    negative_prompt=negative_prompt or None,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -800,31 +763,27 @@ async def video_description(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            if preset:
-                form_data["preset"] = preset
-            if include_metadata is not None:
-                form_data["include_metadata"] = form_bool(include_metadata)
-
-            files = None
+            source: dict[str, Any]
             if video_url:
-                form_data["video_url"] = video_url
+                source = {"video_url": video_url}
             else:
                 assert video_file  # _description_source_error requires exactly one source
-                field_name, file_tuple = await prepare_video_upload_async(video_file, "video_file")
-                files = {field_name: file_tuple}
+                upload = await prepare_video_upload_async(video_file, "video_file")
+                source = {"video_file": sdk_file(upload)}
 
-            job_response = await client.submit_job(
-                endpoint="videos/descriptions",
-                data=form_data,
-                files=files,
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.describe(
+                    model=model,
+                    preset=preset or None,
+                    include_metadata=include_metadata,
+                    return_result_in_response=return_result_in_response,
+                    **source,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -962,27 +921,23 @@ async def video_upscale(
     try:
         client = get_client()
         async with client:
-            field_name, file_tuple = await prepare_video_upload_async(video, "video")
+            upload = await prepare_video_upload_async(video, "video")
 
+            # The SDK fills an unset scale from the card (the smallest of a ranged
+            # model's factors); a model with a fixed factor refuses one.
             await ensure_model_cache(model=model)
-            scale, error = resolve_upscale_factor(model, scale)
+            error = upscale_factor_error(model, scale)
             if error:
                 return input_error_response(error)
 
-            form_data = {
-                "model": model,
-            }
-            if scale is not None:
-                form_data["scale"] = str(scale)
-
-            job_response = await client.submit_job(
-                endpoint="videos/upscales",
-                data=form_data,
-                files={field_name: file_tuple},
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.upscale(
+                    video=sdk_file(upload), model=model, scale=scale, **webhook
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -1049,7 +1004,7 @@ async def video_upscale_price(
                     "Pass the video, or its width, height and duration: the price follows its size and length."
                 )
             await ensure_model_cache(model=model)
-            scale, error = resolve_upscale_factor(model, scale)
+            error = upscale_factor_error(model, scale)
             if error:
                 return input_error_response(error)
 

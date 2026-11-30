@@ -366,90 +366,24 @@ class TestTextToVideoPrice:
 
 
 class TestVideoUpscale:
-    @pytest.mark.asyncio
-    async def test_sends_multipart_to_correct_endpoint(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_sends_multipart_to_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.video import video_upscale
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import video_upscale
-
-            result = await video_upscale(
-                video=make_base64_video(),
-                model="test-upscale-model",
-            )
+        result = await video_upscale(video=make_base64_video(), model="test-upscale-model")
 
         assert result["success"] is True
+        assert [f["field"] for f in fake_api.files("videos/upscales")] == ["video"]
+        form_data = fake_api.fields("videos/upscales")
+        assert form_data["model"] == "test-upscale-model"
+        # scale is optional and omitted when not provided (no card to fill it from)
+        assert "scale" not in form_data
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/upscales"
-        assert "files" in call_kwargs
-        assert "video" in call_kwargs["files"]
-        assert call_kwargs["data"]["model"] == "test-upscale-model"
-        # scale is optional and omitted when not provided
-        assert "scale" not in call_kwargs["data"]
+    async def test_scale_param_forwarded_when_provided(self, fake_api):
+        from deapi_mcp.tools.video import video_upscale
 
-    @pytest.mark.asyncio
-    async def test_scale_param_forwarded_when_provided(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+        await video_upscale(video=make_base64_video(), model="RealESRGAN", scale=4)
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import video_upscale
-
-            await video_upscale(
-                video=make_base64_video(),
-                model="RealESRGAN",
-                scale=4,
-            )
-
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
-        assert form_data["scale"] == "4"
-
-
-class TestVideoUpscalePrice:
-    async def test_correct_endpoint(self, fake_api):
-        from deapi_mcp.tools.video import video_upscale_price
-
-        result = await video_upscale_price(model="test", width=640, height=360, duration=5)
-
-        assert result["success"] is True
-        assert fake_api.calls("videos/upscales/price")
-
-    async def test_optional_dimensions(self, fake_api):
-        from deapi_mcp.tools.video import video_upscale_price
-
-        # Without a video the API needs size and length: refuse early
-        result = await video_upscale_price(model="test", width=3840, height=2160)
-        assert result["success"] is False
-        assert "width, height and duration" in result["error"]
-        assert not fake_api.calls("videos/upscales/price")
-
-        # With dimensions and duration
-        await video_upscale_price(model="test", width=3840, height=2160, duration=4)
-        sent = fake_api.fields("videos/upscales/price")
-        assert (sent["width"], sent["height"], sent["duration"]) == (3840, 2160, 4)
-
-    async def test_scale_and_duration_forwarded(self, fake_api):
-        from deapi_mcp.tools.video import video_upscale_price
-
-        await video_upscale_price(
-            model="RealESRGAN", width=1920, height=1080, scale=4, duration=12.5
-        )
-
-        sent = fake_api.fields("videos/upscales/price")
-        assert sent["scale"] == 4
-        assert sent["duration"] == 12.5
+        assert fake_api.fields("videos/upscales")["scale"] == "4"
 
 
 # =============================================================================
@@ -825,40 +759,26 @@ class TestTextToMusicPrice:
 
 
 class TestAudioToVideo:
-    @pytest.mark.asyncio
-    async def test_sends_multipart_to_correct_endpoint(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_sends_multipart_to_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import audio_to_video
-
-            result = await audio_to_video(
-                prompt="music video",
-                model="test-aud2vid-model",
-                audio=make_base64_audio(),
-                width=768,
-                height=512,
-                frames=120,
-                fps=30,
-                seed=42,
-            )
+        result = await audio_to_video(
+            prompt="music video",
+            model="test-aud2vid-model",
+            audio=make_base64_audio(),
+            width=768,
+            height=512,
+            frames=120,
+            fps=30,
+            seed=42,
+        )
 
         assert result["success"] is True
-        assert result["result_url"] == "https://result.url/file"
-        assert result["job_id"] == "test-job-id-123"
+        assert result["result_url"] == "https://cdn.example.com/results/job-1.bin"
+        assert result["job_id"] == "job-1"
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/audio-syncs"
-        assert "data" in call_kwargs
-        assert "files" in call_kwargs
-
-        form_data = call_kwargs["data"]
+        sent = fake_api.last("videos/audio-syncs")
+        form_data = sent["multipart"]
         assert form_data["prompt"] == "music video"
         assert form_data["model"] == "test-aud2vid-model"
         assert form_data["width"] == "768"
@@ -868,96 +788,64 @@ class TestAudioToVideo:
         assert form_data["seed"] == "42"
 
         # Audio file must be present
-        assert "audio" in call_kwargs["files"]
+        assert [f["field"] for f in sent["files"]] == ["audio"]
 
-    @pytest.mark.asyncio
-    async def test_optional_params_included_when_set(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_optional_params_included_when_set(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import audio_to_video
+        await audio_to_video(
+            prompt="test",
+            model="test",
+            audio=make_base64_audio(),
+            width=512,
+            height=512,
+            frames=60,
+            fps=24,
+            negative_prompt="blurry",
+            guidance=7.5,
+            steps=20,
+        )
 
-            await audio_to_video(
-                prompt="test",
-                model="test",
-                audio=make_base64_audio(),
-                width=512,
-                height=512,
-                frames=60,
-                fps=24,
-                negative_prompt="blurry",
-                guidance=7.5,
-                steps=20,
-            )
-
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
+        form_data = fake_api.fields("videos/audio-syncs")
         assert form_data["negative_prompt"] == "blurry"
         assert form_data["guidance"] == "7.5"
         assert form_data["steps"] == "20"
 
-    @pytest.mark.asyncio
-    async def test_optional_params_omitted_when_none(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_optional_params_omitted_when_none(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import audio_to_video
+        await audio_to_video(
+            prompt="test",
+            model="test",
+            audio=make_base64_audio(),
+            width=512,
+            height=512,
+            frames=60,
+            fps=24,
+        )
 
-            await audio_to_video(
-                prompt="test",
-                model="test",
-                audio=make_base64_audio(),
-                width=512,
-                height=512,
-                frames=60,
-                fps=24,
-            )
-
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
+        form_data = fake_api.fields("videos/audio-syncs")
         assert "negative_prompt" not in form_data
         assert "guidance" not in form_data
         assert "steps" not in form_data
 
-    @pytest.mark.asyncio
-    async def test_frame_images_sent_as_files(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_frame_images_sent_as_files(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import audio_to_video
+        await audio_to_video(
+            prompt="test",
+            model="test",
+            audio=make_base64_audio(),
+            width=512,
+            height=512,
+            frames=60,
+            fps=24,
+            first_frame_image=make_base64_image(),
+            last_frame_image=make_base64_image(),
+        )
 
-            await audio_to_video(
-                prompt="test",
-                model="test",
-                audio=make_base64_audio(),
-                width=512,
-                height=512,
-                frames=60,
-                fps=24,
-                first_frame_image=make_base64_image(),
-                last_frame_image=make_base64_image(),
-            )
-
-        files = mock_client.submit_job.call_args.kwargs["files"]
-        assert "audio" in files
-        assert "first_frame_image" in files
-        assert "last_frame_image" in files
+        fields = [f["field"] for f in fake_api.files("videos/audio-syncs")]
+        assert fields == ["audio", "first_frame_image", "last_frame_image"]
 
     @pytest.mark.asyncio
     async def test_uses_video_polling_type(self):

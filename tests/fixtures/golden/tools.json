@@ -4420,14 +4420,14 @@
     }
    },
    {
-    "form": {
-     "fps": "24",
-     "frames": "120",
-     "height": "768",
+    "json": {
+     "fps": 24,
+     "frames": 120,
+     "height": 768,
      "model": "Ltx2_3_22B_Dist_INT8",
      "prompt": "waves",
-     "seed": "-1",
-     "width": "768"
+     "seed": -1,
+     "width": 768
     },
     "method": "POST",
     "path": "videos/generations"

@@ -9,7 +9,7 @@ Flux1schnell (max 10) and Flux_2_Klein (fixed at 4), and the video models each
 fix ``fps`` at a different value.
 """
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional
 
 from ..middleware import get_cached_model
 from ..schemas import ModelInfo
@@ -48,30 +48,20 @@ def feature_enabled(model_slug: str, feature: str) -> bool:
     return value is not None and str(value).lower() in ("1", "true")
 
 
-def resolve_upscale_factor(
-    model_slug: str, scale: Optional[int]
-) -> Tuple[Optional[int], Optional[str]]:
-    """The `scale` to send for a video upscale, or an error to return instead.
+def upscale_factor_error(model_slug: str, scale: Optional[int]) -> Optional[str]:
+    """Why a video upscale may not take ``scale``, or None.
 
-    A model that publishes `min_scale`/`max_scale` requires the field and one
-    that publishes neither rejects it (the video upscale endpoint's rules). Unset on a ranged
-    model, the smallest factor is used. With no card at all the caller's value
-    is passed through for the API to judge.
+    A model that publishes neither `min_scale` nor `max_scale` has a fixed factor and
+    rejects the field (the video upscale endpoint's rules). A ranged model requires it,
+    and the SDK fills an unset one from the card. With no card the caller's value is
+    passed through for the API to judge.
     """
-    card = get_cached_model(model_slug)
-    if card is None:
-        return scale, None
+    if scale is None or get_cached_model(model_slug) is None:
+        return None
     limits = get_model_limits(model_slug)
-    lo, hi = limits.get("min_scale"), limits.get("max_scale")
-    if lo is None and hi is None:
-        if scale is not None:
-            return None, (
-                f"{model_slug} has a fixed upscale factor and does not take 'scale'; leave it unset."
-            )
-        return None, None
-    if scale is None:
-        scale = _to_number(lo if lo is not None else hi)
-    return scale, None
+    if limits.get("min_scale") is None and limits.get("max_scale") is None:
+        return f"{model_slug} has a fixed upscale factor and does not take 'scale'; leave it unset."
+    return None
 
 
 def resolve_from_card(model_slug: str, user_params: Dict[str, Any]) -> Dict[str, Any]:

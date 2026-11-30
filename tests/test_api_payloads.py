@@ -306,6 +306,7 @@ class TestTranscriptionParameters:
 
 
 PNG_URI = "data:image/png;base64,iVBORw0KGgo="
+MP3_URI = "data:audio/mpeg;base64,SUQzAAAA"
 
 
 class TestImagePayloadCleanup:
@@ -939,41 +940,33 @@ class TestDefaultsComeFromTheCard:
 
     @pytest.mark.asyncio
     async def test_text_to_video_ltxv(self):
-        with patched_with_card("video", LTXV) as client:
+        with card_api("video", LTXV) as api:
             from deapi_mcp.tools.video import text_to_video
 
             await text_to_video(prompt="a cat", model=LTXV.slug)
-            sent = client.submit_job.call_args.kwargs["data"]
+            sent = api.fields("videos/generations")
 
-        assert (sent["fps"], sent["frames"], sent["steps"]) == ("30", "120", "1")
-        assert (sent["width"], sent["height"]) == ("512", "512")
+        assert (sent["fps"], sent["frames"], sent["steps"]) == (30, 120, 1)
+        assert (sent["width"], sent["height"]) == (512, 512)
 
     @pytest.mark.asyncio
     async def test_image_to_video_ltx25(self):
-        with patched_with_card("video", LTX25) as client:
-            with patch(
-                "deapi_mcp.tools.video.prepare_image_upload_async",
-                new=AsyncMock(return_value=("first_frame_image", ("f.png", b"x", "image/png"))),
-            ):
-                from deapi_mcp.tools.video import image_to_video
+        with card_api("video", LTX25) as api:
+            from deapi_mcp.tools.video import image_to_video
 
-                await image_to_video(first_frame_image="data:x", prompt="p", model=LTX25.slug)
-            sent = client.submit_job.call_args.kwargs["data"]
+            await image_to_video(first_frame_image=PNG_URI, prompt="p", model=LTX25.slug)
+            sent = api.fields("videos/animations")
 
         assert (sent["fps"], sent["frames"]) == ("24", "120")
         assert "steps" not in sent, "Ltx2.5 neither defaults nor supports steps"
 
     @pytest.mark.asyncio
     async def test_audio_to_video_no_longer_requires_dimensions(self):
-        with patched_with_card("video", LTX25) as client:
-            with patch(
-                "deapi_mcp.tools.video.prepare_audio_upload_async",
-                new=AsyncMock(return_value=("audio", ("a.mp3", b"x", "audio/mpeg"))),
-            ):
-                from deapi_mcp.tools.video import audio_to_video
+        with card_api("video", LTX25) as api:
+            from deapi_mcp.tools.video import audio_to_video
 
-                await audio_to_video(prompt="p", model=LTX25.slug, audio="data:x")
-            sent = client.submit_job.call_args.kwargs["data"]
+            await audio_to_video(prompt="p", model=LTX25.slug, audio=MP3_URI)
+            sent = api.fields("videos/audio-syncs")
 
         assert (sent["width"], sent["height"], sent["fps"], sent["frames"]) == (
             "768",
@@ -984,11 +977,11 @@ class TestDefaultsComeFromTheCard:
 
     @pytest.mark.asyncio
     async def test_explicit_value_still_wins(self):
-        with patched_with_card("video", LTXV) as client:
+        with card_api("video", LTXV) as api:
             from deapi_mcp.tools.video import text_to_video
 
             await text_to_video(prompt="a cat", model=LTXV.slug, frames=60)
-            sent = client.submit_job.call_args.kwargs["data"]
+            sent = api.fields("videos/generations")
 
-        assert sent["frames"] == "60"
-        assert sent["fps"] == "30"
+        assert sent["frames"] == 60
+        assert sent["fps"] == 30
