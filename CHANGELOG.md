@@ -41,7 +41,8 @@ releases are git tags `vX.Y.Z`.
   checked for length here (the https and secret-needs-URL rules stay); the API's 422 says why.
 - Media fetched from a URL is capped by `DEAPI_MAX_UPLOAD_MB` alone, which is this server's own
   limit; the per-type caps that copied the API's file size limits are gone.
-- `deapi-sdk>=0.6.1,<0.8` (tested on 0.6.1 and 0.7.0). `DeapiError`, `NetworkError` and
+- `deapi-sdk>=0.6.1,<0.8` (tested on 0.6.1 and 0.7.0; `uv.lock` pins 0.7.0, the version a
+  fresh install resolves). `DeapiError`, `NetworkError` and
   `RateLimitError` come from the SDK's public package.
 
 ## 0.9.0

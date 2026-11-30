@@ -537,15 +537,15 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "deapi-sdk"
-version = "0.6.1"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/13/78/44fa9079d05945f3714c062ad24e112318debeb813f958b246904f8a5037/deapi_sdk-0.6.1.tar.gz", hash = "sha256:f8d1ba1ee73a00f35b6e75acf4efbd9fbb2f0b5f80d95020fa5137d1ffbc3bba", size = 129119, upload-time = "2026-11-19T12:35:43.91Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/80/d0/5642139850821f75417e995e1d755149c344039d7163f8e85ebf1dee06da/deapi_sdk-0.7.0.tar.gz", hash = "sha256:c7ff6c221616956faa8f962002cccd74ed8cb00f4b0066715810901a000cc3f0", size = 172649, upload-time = "2026-11-30T19:59:11.936Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dd/34/ba0c2f436d09a6e5ad3f666f4e315b14e05dc3925078af1fd0622de295d1/deapi_sdk-0.6.1-py3-none-any.whl", hash = "sha256:0914d7438f4690a1837cf792cbf3235418792f913f5cb30690036246dad0e061", size = 81370, upload-time = "2026-11-19T12:35:42.525Z" },
+    { url = "https://files.pythonhosted.org/packages/83/5d/74dc01639a86d86da334960ea56e877301e2f780480f797bf3570c9fe50b/deapi_sdk-0.7.0-py3-none-any.whl", hash = "sha256:3e4fd933aaedb430289c58f1a3f2fc99fc43b9bad8cd1c8eb82ce13388da4064", size = 100167, upload-time = "2026-11-30T19:59:10.379Z" },
 ]
 
 [[package]]
