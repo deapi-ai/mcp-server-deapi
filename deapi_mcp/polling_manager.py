@@ -164,6 +164,7 @@ class PollingManager:
         current_delay = self.config.initial_delay
         attempt = 0
         last_progress = None
+        last_status: Optional[JobStatus] = None  # from the last status read that succeeded
         reported: Optional[float] = None  # last progress value sent to the client
 
         logger.debug("Polling %s job %s", self.job_type, job_id)
@@ -180,6 +181,7 @@ class PollingManager:
                 status_response: JobStatusResponse = await self.client.get_job_status(job_id)
                 status_data = status_response.data
                 current_status = status_data.status
+                last_status = current_status
 
                 # Report progress, with the status as its message, when it rose
                 if status_data.progress is not None:
@@ -277,6 +279,24 @@ class PollingManager:
             except DeapiAPIError as e:
                 # API error during status check
                 logger.warning("Error checking job %s status: %s", job_id, e)
+
+                # Rate limited while reading the status of a job that was already
+                # submitted and paid for. Reported as an error, an agent would submit
+                # it again and pay twice; it is a wait that ended early, so say that,
+                # with how long the API asked to wait before checking again.
+                if e.status_code == 429:
+                    # Not the outcome of the call: the call hands back a running job.
+                    forget_api_error()
+                    return ToolResult(
+                        success=True,
+                        in_progress=True,
+                        job_id=job_id,
+                        status=last_status,
+                        progress=last_progress,
+                        rate_limited=True,
+                        retry_after=e.retry_after,
+                        metadata={"elapsed_time": time.time() - start_time, "attempts": attempt},
+                    )
 
                 # If it's a 404, the job might not exist
                 if e.status_code == 404:

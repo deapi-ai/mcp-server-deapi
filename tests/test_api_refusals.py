@@ -296,3 +296,84 @@ async def test_a_403_page_from_a_proxy_is_not_a_suspended_account(api):
 
     assert "suspended" not in str(excinfo.value)
     assert excinfo.value.status_code == 403
+
+
+# --- 429 while waiting for a submitted job ----------------------------------------------------
+
+JOB_ID = "7f0c1b0e-3c1d-4d55-9a8e-2b51d1f0a001"
+
+
+async def test_a_rate_limit_while_polling_hands_back_the_running_job(api, sleeps):
+    """The job is paid for: the answer is done=false with the job_id, never an error."""
+    from deapi_mcp.tools.embedding import text_to_embedding
+
+    recorder = api(
+        httpx.Response(200, json={"data": {"request_id": JOB_ID}}),
+        rate_limited("20"),
+    )
+
+    with patch("deapi_mcp.tools.embedding.get_client", side_effect=lambda: DeapiClient("tok")):
+        result = await text_to_embedding(input="hello")
+
+    assert result["success"] is True
+    assert result["done"] is False
+    assert result["job_id"] == JOB_ID
+    assert result["rate_limited"] is True
+    assert result["retry_after"] == 20
+    assert "try again in 20 s" in result["message"]
+    assert f"check_job_status(job_id='{JOB_ID}'" in result["message"]
+    assert "Do not submit the job again" in result["message"]
+    assert recorder.count("POST") == 1  # the job is never submitted twice
+    assert recorder.count("GET") == settings.max_retries + 1
+
+
+async def test_a_rate_limit_after_progress_keeps_the_last_status(api, sleeps):
+    from deapi_mcp.polling_manager import PollingManager
+    from deapi_mcp.tools._responses import build_job_response
+
+    api(
+        httpx.Response(200, json={"data": {"status": "processing", "progress": 40}}),
+        rate_limited(None),
+    )
+
+    async with DeapiClient("tok") as client:
+        result = await PollingManager(client, job_type="image").poll_until_complete(JOB_ID)
+
+    response = build_job_response(result, JOB_ID)
+    assert response["success"] is True and response["done"] is False
+    assert response["status"] == "processing"
+    assert response["progress"] == 40
+    assert "try again shortly" in response["message"]
+    assert "retry_after" not in response
+
+
+@pytest.mark.parametrize("wait_seconds", [None, 10], ids=["no-wait", "wait"])
+async def test_check_job_status_rate_limited_is_not_an_error(api, sleeps, wait_seconds):
+    from deapi_mcp.tools.utility import check_job_status
+
+    api(rate_limited("9"))
+
+    with patch("deapi_mcp.tools.utility.get_client", side_effect=lambda: DeapiClient("tok")):
+        result = await check_job_status(job_id=JOB_ID, wait_seconds=wait_seconds)
+
+    assert result["success"] is True
+    assert result["done"] is False
+    assert result["job_id"] == JOB_ID
+    assert result["rate_limited"] is True
+    assert "try again in 9 s" in result["message"]
+
+
+async def test_other_polling_errors_keep_their_tolerance(api, sleeps):
+    """Only a 429 hands the job back early; a 500 is still retried, then reported."""
+    from deapi_mcp.polling_manager import PollingManager
+
+    recorder = api(httpx.Response(500, json={"message": "Server Error"}))
+
+    async with DeapiClient("tok") as client:
+        result = await PollingManager(client, job_type="image").poll_until_complete(JOB_ID)
+
+    assert result.success is False
+    assert result.job_id == JOB_ID
+    assert not result.rate_limited
+    # Three poll attempts, each with the read retries of the transport.
+    assert recorder.count("GET") == 3 * (settings.max_retries + 1)

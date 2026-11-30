@@ -392,6 +392,12 @@ class ToolResult(BaseModel):
         description="The wait ended before the job did; it is still running and job_id resumes it",
     )
     progress: Optional[float] = Field(None, description="Last progress seen (0-100)")
+    rate_limited: bool = Field(
+        False, description="The wait ended early because the API rate-limited the status check"
+    )
+    retry_after: Optional[float] = Field(
+        None, description="Seconds the API asked to wait before checking again (0: unspecified)"
+    )
     source_metadata: Optional[Dict[str, Any]] = Field(
         None, description="Source title/channel/counts, when the job asked for include_metadata"
     )

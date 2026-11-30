@@ -14,6 +14,11 @@ releases are git tags `vX.Y.Z`.
   price quote, key change) is retried at most once; reads keep `DEAPI_MAX_RETRIES`. When the
   retries run out, the result says how long to wait (from `Retry-After`) and, for a write, that
   nothing was processed or charged.
+- A 429 while waiting for a job that was already submitted no longer ends the call as a failure,
+  which could lead an agent to submit the paid job again. The tool answers as for a job still
+  running (`success: true`, `done: false`, `job_id`, and the `check_job_status` call to make),
+  with `rate_limited: true` and how long to wait from `Retry-After`. `check_job_status` answers a
+  429 the same way. Other errors while waiting keep their handling.
 - A request naming a retired model (410 `model_retired`) now says which model, the date it was
   retired and the model to use instead, from the API's response, rather than a bare API error.
 - A 403 is told apart by the API's code: a key whose IP allowlist does not include this server, a

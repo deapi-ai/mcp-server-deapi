@@ -7,6 +7,7 @@ Building the response in one place keeps every tool returning the same shape.
 """
 
 import json
+import math
 from typing import Any, Dict
 
 from ..observability import note_input_error
@@ -112,21 +113,36 @@ def build_in_progress_response(result: ToolResult, job_id: str) -> Dict[str, Any
     Not an error: the job was accepted and paid for and is still working. The
     caller only needs to know how to pick the wait up again, so it is told in
     so many words, with the exact call to make.
+
+    The wait may also end early because the API rate-limited the status check
+    (``result.rate_limited``). The job is no less submitted and paid for, so the
+    answer is the same, with how long to wait before checking again.
     """
     from ..config import settings
 
     wait = max(1, round(settings.tool_max_wait))
+    resume = (
+        f"Call check_job_status(job_id='{job_id}', wait_seconds={wait}) to wait for it; "
+        "repeat until done is true. Do not submit the job again: it is already paid for."
+    )
     response: Dict[str, Any] = {
         "success": True,
         "done": False,
         "status": result.status.value if result.status else "processing",
         "job_id": job_id,
-        "message": (
-            f"The job is still running. Call check_job_status(job_id='{job_id}', "
-            f"wait_seconds={wait}) to wait for it; repeat until done is true. "
-            "Do not submit the job again: it is already paid for."
-        ),
+        "message": f"The job is still running. {resume}",
     }
+    if result.rate_limited:
+        after = result.retry_after or 0
+        when = f"in {math.ceil(after)} s" if after > 0 else "shortly"
+        response["rate_limited"] = True
+        if after > 0:
+            response["retry_after"] = math.ceil(after)
+        response["message"] = (
+            "The job was submitted, but deAPI rate-limited the status check, so this call "
+            f"stopped waiting. Rate limited: try again {when}. Then {resume[0].lower()}"
+            f"{resume[1:]}"
+        )
     if result.progress is not None:
         response["progress"] = result.progress
     return response

@@ -6,9 +6,10 @@ from pydantic import Field
 
 from ..config import settings
 from ..deapi_client import DeapiAPIError, get_client
-from ..observability import note_job_failure
+from ..observability import forget_api_error, note_job_failure
 from ..polling_manager import PollingManager
-from ._responses import build_job_response, decode_transcript
+from ..schemas import ToolResult
+from ._responses import build_in_progress_response, build_job_response, decode_transcript
 
 
 async def get_balance() -> dict[str, Any]:
@@ -199,6 +200,21 @@ async def check_job_status(
             # The API's own message names an internal model class; say what
             # the caller can act on instead.
             return {"success": False, "job_id": job_id, "error": f"Job {job_id} not found"}
+        if e.status_code == 429:
+            # The job exists and is paid for; only this check was refused. An error
+            # here could make an agent submit the job again, so answer as for a job
+            # still running, with how long the API asked to wait.
+            forget_api_error()
+            return build_in_progress_response(
+                ToolResult(
+                    success=True,
+                    in_progress=True,
+                    job_id=job_id,
+                    rate_limited=True,
+                    retry_after=e.retry_after,
+                ),
+                job_id,
+            )
         return {"success": False, "job_id": job_id, "error": f"API error: {str(e)}"}
     except Exception as e:
         return {"success": False, "job_id": job_id, "error": f"Unexpected error: {str(e)}"}
