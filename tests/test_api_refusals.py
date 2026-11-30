@@ -90,7 +90,7 @@ async def test_a_rate_limited_job_gives_up_within_the_tool_budget(api, sleeps):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.submit_job("images/generations", json_data={"model": "m"})
+            await client.request("POST", "images/generations", json_data={"model": "m"})
 
     assert recorder.count("POST") == 1
     assert sleeps == []
@@ -107,7 +107,7 @@ async def test_a_short_rate_limit_is_retried_once_for_a_write(api, sleeps):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.submit_job("images/generations", json_data={"model": "m"})
+            await client.request("POST", "images/generations", json_data={"model": "m"})
 
     assert recorder.count("POST") == WRITE_MAX_RETRIES + 1 == 2
     assert sleeps == [2.0] * WRITE_MAX_RETRIES
@@ -122,7 +122,7 @@ async def test_the_wait_is_real_and_short(api):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError):
-            await client.submit_job("images/generations", json_data={"model": "m"})
+            await client.request("POST", "images/generations", json_data={"model": "m"})
 
     assert time.monotonic() - started < RATE_LIMIT_MAX_SLEEP * WRITE_MAX_RETRIES + 5
     assert recorder.count("POST") == 2
@@ -132,9 +132,9 @@ async def test_a_rate_limit_that_clears_submits_the_job_once(api, sleeps):
     recorder = api(rate_limited("2"), JOB_ACCEPTED)
 
     async with DeapiClient("tok") as client:
-        response = await client.submit_job("images/generations", json_data={"model": "m"})
+        response = await client.request("POST", "images/generations", json_data={"model": "m"})
 
-    assert response.data.request_id == "job-1"
+    assert response["data"]["request_id"] == "job-1"
     assert recorder.count("POST") == 2
     assert sleeps == [2.0]
 
@@ -144,7 +144,7 @@ async def test_reads_keep_their_retries_with_the_same_cap(api, sleeps):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.get_balance()
+            await client.request("GET", "account/balance")
 
     assert recorder.count("GET") == settings.max_retries + 1
     assert sleeps == [4.0] * settings.max_retries
@@ -159,7 +159,7 @@ async def test_a_read_asked_to_wait_longer_than_the_cap_fails_at_once(api, sleep
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.get_balance()
+            await client.request("GET", "account/balance")
 
     assert recorder.count("GET") == 1
     assert sleeps == []
@@ -171,7 +171,7 @@ async def test_without_retry_after_the_caller_is_told_to_try_again_shortly(api, 
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.calculate_price("images/generations/price", json_data={"model": "m"})
+            await client.request("POST", "images/generations/price", json_data={"model": "m"})
 
     assert excinfo.value.retry_after == 0
     assert "try again shortly" in str(excinfo.value)
@@ -205,7 +205,7 @@ async def test_a_job_on_a_retired_model_names_the_replacement(api, sleeps):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.submit_job("images/generations", json_data={"model": "OldModel"})
+            await client.request("POST", "images/generations", json_data={"model": "OldModel"})
 
     message = str(excinfo.value)
     assert "'OldModel'" in message
@@ -238,7 +238,7 @@ async def test_a_retired_model_in_a_form_body_is_named(api):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.calculate_price("audio/music/price", data={"model": "OldModel"})
+            await client.request("POST", "audio/music/price", data={"model": "OldModel"})
 
     assert "'OldModel' has been retired (on 2026-11-30)" in str(excinfo.value)
 
@@ -248,7 +248,7 @@ async def test_another_410_keeps_the_api_message(api):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.get_balance()
+            await client.request("GET", "account/balance")
 
     assert str(excinfo.value) == "Gone"
 
@@ -312,7 +312,7 @@ async def test_403_on_a_job_is_told_apart_too(api):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.submit_job("images/generations", json_data={"model": "m"})
+            await client.request("POST", "images/generations", json_data={"model": "m"})
 
     assert "IP allowlist" in str(excinfo.value)
     assert excinfo.value.code == "ip_not_allowed"
@@ -324,7 +324,7 @@ async def test_a_403_page_from_a_proxy_is_not_a_suspended_account(api):
 
     async with DeapiClient("tok") as client:
         with pytest.raises(DeapiAPIError) as excinfo:
-            await client.get_balance()
+            await client.request("GET", "account/balance")
 
     assert "suspended" not in str(excinfo.value)
     assert excinfo.value.status_code == 403

@@ -22,7 +22,7 @@ def _route(monkeypatch, handler):
     return client
 
 
-async def test_submit_job_goes_through_sdk_with_per_request_auth(monkeypatch):
+async def test_a_request_goes_through_sdk_with_per_request_auth(monkeypatch):
     seen = {}
 
     def handler(request):
@@ -34,11 +34,11 @@ async def test_submit_job_goes_through_sdk_with_per_request_auth(monkeypatch):
     transport = _route(monkeypatch, handler)
     try:
         async with DeapiClient(api_token="tok") as client:
-            resp = await client.submit_job("images/generations", json_data={"model": "m"})
+            resp = await client.request("POST", "images/generations", json_data={"model": "m"})
     finally:
         await transport.aclose()
 
-    assert resp.data.request_id == "req-1"
+    assert resp["data"]["request_id"] == "req-1"
     assert seen["method"] == "POST"
     assert seen["url"].endswith("/api/v2/images/generations")
     assert seen["auth"] == "Bearer tok"  # auth rides the request, not the shared pool
@@ -52,7 +52,7 @@ async def test_http_error_maps_to_deapi_error_with_message(monkeypatch):
     try:
         async with DeapiClient(api_token="tok") as client:
             with pytest.raises(DeapiAPIError) as excinfo:
-                await client.calculate_price("images/generations/price", json_data={})
+                await client.request("POST", "images/generations/price", json_data={})
     finally:
         await transport.aclose()
 
@@ -60,7 +60,7 @@ async def test_http_error_maps_to_deapi_error_with_message(monkeypatch):
     assert "model: required" in str(excinfo.value)
 
 
-async def test_get_balance_parses_through_sdk(monkeypatch):
+async def test_balance_parses_through_the_sdk(monkeypatch):
     def handler(request):
         assert request.url.path.endswith("/api/v2/account/balance")
         return httpx.Response(200, json={"data": {"balance": 12.5}})
@@ -68,11 +68,12 @@ async def test_get_balance_parses_through_sdk(monkeypatch):
     transport = _route(monkeypatch, handler)
     try:
         async with DeapiClient(api_token="tok") as client:
-            balance = await client.get_balance()
+            async with client.call(write=False):
+                balance = await client.sdk.balance()
     finally:
         await transport.aclose()
 
-    assert balance.data.balance == 12.5
+    assert balance.balance == 12.5
 
 
 async def test_shared_transport_carries_no_auth_state(monkeypatch):
@@ -89,9 +90,9 @@ async def test_shared_transport_carries_no_auth_state(monkeypatch):
             # the shared httpx client has no Authorization of its own
             assert "authorization" not in {k.lower() for k in transport.headers}
             # each per-user client sends its own token over the one pool
-            await a.get_balance()
-            await b.get_balance()
-            await a.get_balance()
+            await a.request("GET", "account/balance")
+            await b.request("GET", "account/balance")
+            await a.request("GET", "account/balance")
     finally:
         await transport.aclose()
 
@@ -112,8 +113,8 @@ async def test_concurrent_clients_do_not_leak_auth(monkeypatch):
 
     async def call(token):
         async with DeapiClient(api_token=token) as client:
-            resp = await client.submit_job("images/generations", json_data={"model": "m"})
-        return token, resp.data.request_id
+            resp = await client.request("POST", "images/generations", json_data={"model": "m"})
+        return token, resp["data"]["request_id"]
 
     try:
         results = await asyncio.gather(*(call(t) for t in tokens))

@@ -47,13 +47,8 @@ def make_mock_client():
     # A submitted job (DeapiClient.submit returns its id)
     client.submit = AsyncMock(return_value="test-job-id-123")
 
-    # Mock submit_job response
-    job_response = MagicMock()
-    job_response.data.request_id = "test-job-id-123"
-    client.submit_job = AsyncMock(return_value=job_response)
-
-    # Mock calculate_price response
-    client.calculate_price = AsyncMock(return_value={"data": {"price": 0.05, "currency": "USD"}})
+    # A quote (DeapiClient.quote returns the API's price fields)
+    client.quote = AsyncMock(return_value={"price": 0.05, "currency": "USD"})
 
     return client
 
@@ -275,47 +270,34 @@ class TestTextToEmbeddingPrice:
 
 
 class TestTextToVideoPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint_and_json_data(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint_and_json_data(self, fake_api):
+        from deapi_mcp.tools.video import text_to_video_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import text_to_video_price
-
-            result = await text_to_video_price(
-                model="test-model",
-                width=512,
-                height=512,
-                frames=20,
-                steps=20,
-            )
+        result = await text_to_video_price(
+            model="test-model",
+            width=512,
+            height=512,
+            frames=20,
+            steps=20,
+        )
 
         assert result["success"] is True
-
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/generations/price"
         # txt2video price uses JSON (not form-data)
-        json_data = call_kwargs["json_data"]
+        json_data = fake_api.last("videos/generations/price")["json"]
         assert json_data["model"] == "test-model"
         assert json_data["width"] == 512
         assert json_data["height"] == 512
 
-    @pytest.mark.asyncio
-    async def test_optional_fps(self):
-        mock_client = make_mock_client()
+    async def test_optional_fps(self, fake_api):
+        from deapi_mcp.tools.video import text_to_video_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import text_to_video_price
+        # Without fps (and no card for the model) — nothing is invented
+        await text_to_video_price(model="test")
+        assert "fps" not in fake_api.fields("videos/generations/price")
 
-            # Without fps — may be populated from model cache defaults
-            await text_to_video_price(model="test")
-            json_data = mock_client.calculate_price.call_args.kwargs["json_data"]
-            # fps is optional per API spec
-
-            # With fps — should be included
-            await text_to_video_price(model="test", fps=30)
-            json_data = mock_client.calculate_price.call_args.kwargs["json_data"]
-            assert json_data["fps"] == 30
+        # With fps — should be included
+        await text_to_video_price(model="test", fps=30)
+        assert fake_api.fields("videos/generations/price")["fps"] == 30
 
 
 # =============================================================================

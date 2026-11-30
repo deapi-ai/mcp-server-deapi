@@ -73,10 +73,8 @@ def make_client():
     client = AsyncMock()
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
-    job = MagicMock()
-    job.data.request_id = "job-1"
-    client.submit_job = AsyncMock(return_value=job)
-    client.calculate_price = AsyncMock(return_value={"data": {"price": 0.01}})
+    client.submit = AsyncMock(return_value="job-1")
+    client.quote = AsyncMock(return_value={"price": 0.01})
     return client
 
 
@@ -196,7 +194,7 @@ class TestTranscriptShapes:
             out = await audio_url_transcription_price(include_ts=False)
 
         assert out["success"] is False
-        client.calculate_price.assert_not_called()
+        client.quote.assert_not_called()
 
     def test_enrichment_tells_transcription_models_apart(self):
         ct2 = _format_model_info(WHISPER_CT2)
@@ -299,7 +297,7 @@ class TestVideoUpscale:
 
         assert out["success"] is False
         assert "fixed upscale factor" in out["error"]
-        client.submit_job.assert_not_called()
+        client.submit.assert_not_called()
 
     async def test_price_can_read_the_video(self):
         from deapi_mcp.tools.video import video_upscale_price

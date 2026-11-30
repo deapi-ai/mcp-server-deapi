@@ -662,7 +662,7 @@ async def test_a_401_from_deapi_marks_the_key_and_explains(api, monkeypatch):
     monkeypatch.setattr("deapi_sdk.AsyncDeapiClient.request", refused)
     async with DeapiClient(BAD) as client:
         with pytest.raises(DeapiAPIError) as info:
-            await client.get_balance()
+            await client.request("GET", "account/balance")
     assert info.value.status_code == 401
     assert "app.deapi.ai/settings/api-keys" in str(info.value)
     assert key_verifier.is_key_known_invalid(BAD)

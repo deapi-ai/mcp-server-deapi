@@ -18,10 +18,8 @@ def make_client():
     client = AsyncMock()
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
-    job = MagicMock()
-    job.data.request_id = "job-1"
-    client.submit_job = AsyncMock(return_value=job)
-    client.calculate_price = AsyncMock(return_value={"data": {"price": 0.01}})
+    client.submit = AsyncMock(return_value="job-1")
+    client.quote = AsyncMock(return_value={"price": 0.01})
     return client
 
 
@@ -284,7 +282,7 @@ class TestTranscriptionParameters:
 
         assert result["success"] is False
         assert "platform" in result["error"]
-        client.calculate_price.assert_not_awaited()
+        client.quote.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_url_and_duration_are_mutually_exclusive(self):
@@ -297,7 +295,7 @@ class TestTranscriptionParameters:
             )
 
         assert result["success"] is False
-        client.calculate_price.assert_not_awaited()
+        client.quote.assert_not_awaited()
 
 
 # =============================================================================
@@ -369,7 +367,7 @@ class TestImagePayloadCleanup:
             result = await image_to_image(prompt="p", model="m", image="a", images=["b", "c"])
 
         assert result["success"] is False
-        client.submit_job.assert_not_awaited()
+        client.submit.assert_not_awaited()
 
 
 # =============================================================================

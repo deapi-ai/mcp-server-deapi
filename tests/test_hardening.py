@@ -184,11 +184,14 @@ async def test_media_lists_are_bounded_in_the_tool_schema():
 
 
 async def test_job_id_stays_one_path_segment():
-    client = deapi_client.DeapiClient(api_token="k" * 20)
-    client._request = AsyncMock(return_value={"data": {"status": "pending"}})
-    await client.get_job_status("../../v1/account/balance?x=1#y")
-    endpoint = client._request.call_args.kwargs["endpoint"]
-    assert endpoint == "jobs/..%2F..%2Fv1%2Faccount%2Fbalance%3Fx%3D1%23y"
+    from tests.golden_harness import fake_deapi
+
+    with fake_deapi("k" * 20) as api:
+        async with deapi_client.DeapiClient(api_token="k" * 20) as client:
+            await client.get_job_status("../../v1/account/balance?x=1#y")
+    assert [r["path"] for r in api.requests] == [
+        "jobs/..%2F..%2Fv1%2Faccount%2Fbalance%3Fx%3D1%23y"
+    ]
 
 
 async def test_the_shared_client_keeps_no_cookies():

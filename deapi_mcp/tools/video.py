@@ -476,8 +476,8 @@ async def text_to_video_price(
             }
             # TODO(sdk): video.generate_price() requires a prompt, which the quote does not
             # take (this tool has none to send); quote through the raw path until it is optional.
-            price_response = await client.calculate_price(
-                endpoint="videos/generations/price", json_data=request_data
+            price_response = await client.request(
+                "POST", "videos/generations/price", json_data=request_data
             )
             return build_price_response(price_response.get("data") or {})
 

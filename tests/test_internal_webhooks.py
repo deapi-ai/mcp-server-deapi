@@ -157,7 +157,7 @@ class TestRegistry:
 
     @pytest.mark.asyncio
     async def test_signal_before_track_is_not_lost(self):
-        """A fast job can finish before submit_job has returned the job id."""
+        """A fast job can finish before the submission has returned the job id."""
         reg = JobCompletionRegistry()
         await reg.signal("j")
         event = reg.track("j")
@@ -502,47 +502,47 @@ class TestReadBodyLimited:
 
 
 # =============================================================================
-# submit_job injection rule
+# internal webhook injection rule
 # =============================================================================
 
 
-class TestSubmitJobInternalInjection:
+class TestSubmitInternalInjection:
+    """What reaches the API (a fake deAPI on the HTTP layer) and what the poller tracks."""
 
-    @pytest.fixture
-    def client(self):
-        c = DeapiClient(api_token="t")
-        c._request = AsyncMock(return_value={"data": {"request_id": "job-1"}})
-        return c
+    @staticmethod
+    async def _submit(**webhook):
+        from tests.golden_harness import fake_deapi
 
-    @pytest.mark.asyncio
+        with fake_deapi("tok-internal") as api:
+            async with DeapiClient(api_token="tok-internal") as client:
+                job_id = await client.submit(
+                    lambda hooks: client.sdk.images.generate(
+                        prompt="p", model="m", width=8, height=8, steps=1, **hooks
+                    ),
+                    **webhook,
+                )
+        return job_id, api.fields("images/generations")
+
     async def test_injects_receiver_when_enabled_and_caller_gave_none(
-        self, client, internal_on, fresh_registry
+        self, internal_on, fresh_registry
     ):
-        await client.submit_job("images/generations", json_data={"prompt": "p"})
-        sent = client._request.call_args.kwargs["json_data"]
+        job_id, sent = await self._submit()
         assert sent["webhook_url"] == RECEIVER
         assert sent["webhook_secret"] == SECRET
-        assert fresh_registry.is_tracked("job-1"), "job must be tracked so the poller waits"
+        assert fresh_registry.is_tracked(job_id), "job must be tracked so the poller waits"
 
-    @pytest.mark.asyncio
-    async def test_caller_url_wins_and_job_is_not_tracked(
-        self, client, internal_on, fresh_registry
-    ):
+    async def test_caller_url_wins_and_job_is_not_tracked(self, internal_on, fresh_registry):
         """One webhook per job: the caller's own URL takes precedence, we poll normally."""
-        await client.submit_job(
-            "images/generations", json_data={"prompt": "p"}, webhook_url="https://theirs.example/h"
-        )
-        sent = client._request.call_args.kwargs["json_data"]
+        job_id, sent = await self._submit(webhook_url="https://theirs.example/h")
         assert sent["webhook_url"] == "https://theirs.example/h"
         assert "webhook_secret" not in sent
-        assert not fresh_registry.is_tracked("job-1")
+        assert not fresh_registry.is_tracked(job_id)
 
-    @pytest.mark.asyncio
-    async def test_nothing_injected_when_disabled(self, client, fresh_registry, monkeypatch):
+    async def test_nothing_injected_when_disabled(self, fresh_registry, monkeypatch):
         monkeypatch.setattr(settings, "webhooks_internal", False)
-        await client.submit_job("images/generations", json_data={"prompt": "p"})
-        assert "webhook_url" not in client._request.call_args.kwargs["json_data"]
-        assert not fresh_registry.is_tracked("job-1")
+        job_id, sent = await self._submit()
+        assert "webhook_url" not in sent
+        assert not fresh_registry.is_tracked(job_id)
 
 
 # =============================================================================

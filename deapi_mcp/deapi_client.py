@@ -32,8 +32,6 @@ from .api_errors import (
 from .config import secret_value, settings
 from .observability import note_network_error
 from .schemas import (
-    BalanceResponse,
-    JobRequestResponse,
     JobStatusResponse,
     ModelInfo,
     ModelsResponse,
@@ -139,8 +137,8 @@ class DeapiClient:
     ``sdk`` is the deAPI SDK's ``AsyncDeapiClient`` for the caller's key, built on entry
     over the process-wide connection pool and model cache. Tools call its typed methods
     inside :meth:`call` (or through :meth:`submit` and :meth:`quote`), which turn an SDK
-    error into a :class:`DeapiAPIError`. The remaining methods serve the job poller and
-    the endpoints the SDK has no typed method for.
+    error into a :class:`DeapiAPIError`. :meth:`request` is the raw path, for what the
+    SDK has no typed method for (each caller marked ``TODO(sdk)``).
     """
 
     def __init__(self, api_token: str):
@@ -161,7 +159,7 @@ class DeapiClient:
             raise RuntimeError("Client not initialized. Use async context manager.")
         return self._sdk
 
-    def _build_sdk(self, fill_model_defaults: bool) -> AsyncDeapiClient:
+    def _build_sdk(self) -> AsyncDeapiClient:
         try:
             return AsyncDeapiClient(
                 api_key=self.api_token,
@@ -169,7 +167,6 @@ class DeapiClient:
                 timeout=settings.http_timeout,
                 max_retries=settings.max_retries,
                 api_version=self.api_version,
-                fill_model_defaults=fill_model_defaults,
                 max_retry_after=RATE_LIMIT_MAX_SLEEP,
                 post_rate_limit_retries=WRITE_MAX_RETRIES,
                 http_client=_shared_http_client(),
@@ -186,7 +183,7 @@ class DeapiClient:
         Auth rides each request, so the shared pool is safe to reuse across users; the
         pool is not ours, so closing this client leaves it open.
         """
-        self._sdk = self._build_sdk(fill_model_defaults=True)
+        self._sdk = self._build_sdk()
         return self
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
@@ -298,71 +295,6 @@ class DeapiClient:
             )
         return response if isinstance(response, dict) else {"data": response}
 
-    async def _request(
-        self,
-        method: str,
-        endpoint: str,
-        data: Optional[Dict[str, Any]] = None,
-        json_data: Optional[Dict[str, Any]] = None,
-        files: Optional[UploadFiles] = None,
-        params: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        """The raw path with positional arguments, for callers not yet moved to the SDK."""
-        return await self.request(
-            method, endpoint, data=data, json_data=json_data, files=files, params=params
-        )
-
-    async def submit_job(
-        self,
-        endpoint: str,
-        data: Optional[Dict[str, Any]] = None,
-        json_data: Optional[Dict[str, Any]] = None,
-        files: Optional[UploadFiles] = None,
-        webhook_url: Optional[str] = None,
-        webhook_secret: Optional[str] = None,
-    ) -> JobRequestResponse:
-        """Submit a job through the raw path (``TODO(sdk)`` at each caller).
-
-        Args:
-            endpoint: API endpoint (e.g., 'audio/transcriptions', 'images/generations')
-            data: Form data
-            json_data: JSON data
-            files: Files for upload
-            webhook_url: HTTPS URL the API calls when the job finishes. Belongs to
-                the caller, not to this server: the tool still polls and returns
-                the result as usual, and the webhook is a side effect for the
-                caller's own systems.
-            webhook_secret: Key the API uses to sign the callback
-                (HMAC-SHA256 over timestamp + "." + body). Requires webhook_url.
-
-        Returns:
-            JobRequestResponse with request_id
-
-        Raises:
-            DeapiRequestError: If the webhook fields break a rule the API would
-                reject with a 422 (e.g. webhook_secret without webhook_url).
-                Failing here keeps the message readable and saves the round trip.
-        """
-        webhook, internal = self.webhook(webhook_url, webhook_secret)
-        if webhook:
-            # Whichever body the tool built is the one the API will read; add the
-            # webhook fields to that one rather than introducing a second body.
-            if json_data is not None:
-                json_data = {**json_data, **webhook}
-            else:
-                data = {**(data or {}), **webhook}
-
-        response = JobRequestResponse(
-            **await self._request(
-                method="POST", endpoint=endpoint, data=data, json_data=json_data, files=files
-            )
-        )
-        if internal:
-            # Tracking after submit is safe: a callback that beats us here is
-            # kept by the registry and found already set.
-            get_job_registry().track(response.data.request_id)
-        return response
-
     async def get_job_status(self, job_id: str) -> JobStatusResponse:
         """Get status of a submitted job.
 
@@ -377,19 +309,8 @@ class DeapiClient:
         """
         # TODO(sdk): jobs.status() parses into JobResult, which knows fewer statuses than
         # the poller reports (JobStatusResponse); the poller reads the raw answer.
-        return JobStatusResponse(
-            # Quoted whole: an id is one path segment, never "../" or a query
-            **await self._request(method="GET", endpoint=f"jobs/{quote(job_id, safe='')}")
-        )
-
-    async def get_balance(self) -> BalanceResponse:
-        """Get user's account balance.
-
-        Returns:
-            BalanceResponse with current balance
-        """
-        # TODO(sdk): balance() parses into Balance; read raw to keep `currency` as sent.
-        return BalanceResponse(**await self._request(method="GET", endpoint="account/balance"))
+        # Quoted whole: an id is one path segment, never "../" or a query.
+        return JobStatusResponse(**await self.request("GET", f"jobs/{quote(job_id, safe='')}"))
 
     async def get_models(self) -> ModelsResponse:
         """Every model of the account, from the shared catalogue cache.
@@ -400,30 +321,6 @@ class DeapiClient:
         async with self.call(write=False):
             models = await self.sdk.models.cached_list()
         return ModelsResponse(data=[ModelInfo.model_validate(m.model_dump()) for m in models])
-
-    async def calculate_price(
-        self,
-        endpoint: str,
-        data: Optional[Dict[str, Any]] = None,
-        json_data: Optional[Dict[str, Any]] = None,
-        files: Optional[UploadFiles] = None,
-    ) -> Dict[str, Any]:
-        """Calculate a price through the raw path (``TODO(sdk)`` at each caller)."""
-        return await self._request(
-            method="POST", endpoint=endpoint, data=data, json_data=json_data, files=files
-        )
-
-    async def post_sync(
-        self,
-        endpoint: str,
-        data: Optional[Dict[str, Any]] = None,
-        json_data: Optional[Dict[str, Any]] = None,
-        files: Optional[UploadFiles] = None,
-    ) -> Dict[str, Any]:
-        """POST to a synchronous (non-job) endpoint through the raw path."""
-        return await self._request(
-            method="POST", endpoint=endpoint, data=data, json_data=json_data, files=files
-        )
 
 
 def get_client(api_token: Optional[str] = None) -> DeapiClient:

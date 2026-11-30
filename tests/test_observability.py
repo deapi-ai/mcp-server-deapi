@@ -111,13 +111,13 @@ async def test_request_network_failure_noted(call, monkeypatch):
     failing = httpx.AsyncClient(transport=httpx.MockTransport(boom))
     # Inject a failing shared transport; no-op the SDK's retry sleep so the test
     # is fast. A ConnectError counts as "never sent", so the SDK retries then
-    # raises NetworkError, which _request notes as a transport failure.
+    # raises NetworkError, which DeapiClient.call notes as a transport failure.
     monkeypatch.setattr(dc, "_shared_http_client", lambda: failing)
     monkeypatch.setattr(asyncio, "sleep", _noop)
 
     async with DeapiClient(api_token="t") as client:
         with pytest.raises(Exception):
-            await client._request("GET", "balance")
+            await client.request("GET", "account/balance")
     assert call.network_error is True
     await failing.aclose()
 
