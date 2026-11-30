@@ -3,6 +3,42 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## 0.9.1
+
+### Fixed
+- A rate-limited (429) call no longer outlasts the tool call. The SDK transport honoured a
+  `Retry-After` of up to 60 s on each of `DEAPI_MAX_RETRIES` retries, so one job submission could
+  wait about three minutes: past `DEAPI_TOOL_MAX_WAIT` and the call timeout of many MCP clients.
+  The job could then be created after the client gave up, and a retry by the agent paid twice.
+  Now a 429 retry waits the API's `Retry-After` but at most 5 s, and a write (job submission,
+  price quote, key change) is retried at most once; reads keep `DEAPI_MAX_RETRIES`. When the
+  retries run out, the result says how long to wait (from `Retry-After`) and, for a write, that
+  nothing was processed or charged.
+- A request naming a retired model (410 `model_retired`) now says which model, the date it was
+  retired and the model to use instead, from the API's response, rather than a bare API error.
+- A 403 is told apart by the API's code: a key whose IP allowlist does not include this server, a
+  key whose role needs ADMIN (`insufficient_permissions`), and a suspended account (the API's
+  JSON 403 without a code; a 403 page from a proxy in between keeps its own text). Before, every
+  403 from the account tools read "needs an ADMIN key".
+
+### Changed
+- The tools no longer publish or enforce API limits of their own. These bounds are gone from the
+  tool schemas, so the API (and the model card) decides: `text_to_music` and
+  `text_to_music_price` `duration` (was 10-600 s, which no model allows in full),
+  `inference_steps`, `guidance_scale` and `bpm` ceilings; `speed` floor on the TTS tools (now
+  only above 0); `lang` length on the transcription tools; `width`/`height` ceilings on the
+  image and video price tools; `scale` ceiling on `video_upscale`; the 3-character minimum of
+  the prompt booster's prompts; the `name`, `spend_limit`, `ip_whitelist` and page `limit`
+  ceilings on the account tools. Only sanity floors (`>= 0`, `>= 1`, `> 0`) and this server's
+  own cap on media list length remain. Out-of-range values come back as the API's 422.
+- Tool descriptions quote no limits, sizes or price multipliers; they point to the model list
+  (`get_available_models`) instead. A caller's `webhook_url` and `webhook_secret` are no longer
+  checked for length here (the https and secret-needs-URL rules stay); the API's 422 says why.
+- Media fetched from a URL is capped by `DEAPI_MAX_UPLOAD_MB` alone, which is this server's own
+  limit; the per-type caps that copied the API's file size limits are gone.
+- `deapi-sdk>=0.6.1,<0.8` (tested on 0.6.1 and 0.7.0). `DeapiError`, `NetworkError` and
+  `RateLimitError` come from the SDK's public package.
+
 ## 0.9.0
 
 ### Added

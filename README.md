@@ -303,6 +303,10 @@ Polling uses exponential backoff with a configurable multiplier (default: 1.5x,
 ### Error Handling
 
 - **HTTP Errors**: Reads are retried up to 3 times (`DEAPI_MAX_RETRIES`) with exponential backoff; a job submission is retried only when it provably was not processed (rate limited, or the connection never opened), so a job is never submitted twice
+- **Rate limits (429)**: a retry waits the API's `Retry-After`, but never more than 5 s, and a write (job submission, price quote, key change) is retried at most once, so a rate-limited call gives up well inside `DEAPI_TOOL_MAX_WAIT`. The result then says how long to wait (from `Retry-After`) and that nothing was charged
+- **Retired models (410)**: the error names the model, the date it was retired and its replacement
+- **Refusals (403)**: told apart by the API's code: a key's IP allowlist, a key role that needs ADMIN, or a suspended account
+- **Limits**: the tools publish no API limits (lengths, sizes, ranges, prices) of their own; those are on the model card (`get_available_models`) and in the API's own error when a value is out of range
 - **Long jobs**: one tool call waits at most `DEAPI_TOOL_MAX_WAIT` (45 s, below the 60 s call timeout many MCP clients use). A job still running then returns `success: true, done: false` with its `job_id`, and `check_job_status(job_id, wait_seconds=...)` resumes the wait
 - **Job Failures**: Reported with the API's reason, error code, and whether the job is retryable / was refunded
 - **API Errors**: Properly formatted error responses
@@ -322,7 +326,7 @@ DEAPI_API_VERSION=v2
 
 # HTTP Client
 DEAPI_HTTP_TIMEOUT=30.0
-# Media one tool call uploads, in MB (all its files; deAPI's own request cap is 75 MB)
+# Media one tool call uploads, in MB (all its files): this server's own limit
 DEAPI_MAX_UPLOAD_MB=75
 DEAPI_MAX_RETRIES=3
 
