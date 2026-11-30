@@ -20,7 +20,7 @@ SECRET = "x" * 32
 
 
 class TestWebhookPayloadFields:
-    """Mirror of the API's webhook field rules."""
+    """The API's webhook rules that are not limits; lengths are left to the API."""
 
     def test_nothing_given_adds_nothing(self):
         assert webhook_payload_fields(None, None) == {}
@@ -37,14 +37,14 @@ class TestWebhookPayloadFields:
         with pytest.raises(DeapiRequestError, match="https"):
             webhook_payload_fields("http://hooks.example.com/x", None)
 
-    @pytest.mark.parametrize("length", [31, 256])
-    def test_secret_length_bounds(self, length):
-        with pytest.raises(DeapiRequestError, match="32-255"):
-            webhook_payload_fields(URL, "s" * length)
-
-    @pytest.mark.parametrize("length", [32, 255])
-    def test_secret_length_edges_accepted(self, length):
+    @pytest.mark.parametrize("length", [1, 31, 32, 255, 256, 4096])
+    def test_secret_length_is_left_to_the_api(self, length):
+        """Lengths are the API's and may change: any secret is sent, and a 422 says why."""
         assert webhook_payload_fields(URL, "s" * length)["webhook_secret"] == "s" * length
+
+    def test_url_length_is_left_to_the_api(self):
+        long_url = URL + "/" + "p" * 5000
+        assert webhook_payload_fields(long_url, None) == {"webhook_url": long_url}
 
 
 class TestSubmitJobInjection:

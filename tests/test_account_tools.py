@@ -62,7 +62,9 @@ async def test_reads_call_the_right_endpoint(api, call, endpoint, params):
 
 
 async def test_an_api_key_gets_a_clear_admin_message_and_the_link(api):
-    api._request.side_effect = DeapiAPIError("Forbidden", status_code=403)
+    api._request.side_effect = DeapiAPIError(
+        "Forbidden", status_code=403, response={"code": "insufficient_permissions"}
+    )
     result = await account.list_api_keys()
     assert result["success"] is False
     assert "ADMIN key" in result["error"]

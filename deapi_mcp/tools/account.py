@@ -1,7 +1,8 @@
 """Account and API key tools: read the account, its usage and payments, and manage keys.
 
 Every endpoint here except the current key's own details and usage needs an ADMIN key; an
-API-role key gets 403, which the tools turn into a message with the dashboard link.
+API-role key gets 403 `insufficient_permissions`, which the tools turn into a message with the
+dashboard link. A 403 for a key's IP allowlist or a suspended account says so instead.
 
 Creating, changing and deleting keys is behind ``DEAPI_KEY_MANAGEMENT_TOOLS`` (off by
 default). Off, the three tools still exist but change nothing: they answer with the
@@ -16,9 +17,14 @@ from typing import Annotated, Any, Awaitable, Callable, Literal, Optional
 from pydantic import Field
 
 from ..config import settings
-from ..deapi_client import DeapiAPIError, get_client
+from ..deapi_client import (
+    FORBIDDEN_INSUFFICIENT_PERMISSIONS,
+    FORBIDDEN_IP_NOT_ALLOWED,
+    KEYS_DASHBOARD_URL,
+    DeapiAPIError,
+    get_client,
+)
 
-KEYS_DASHBOARD_URL = "https://app.deapi.ai/settings/api-keys"
 USAGE_DASHBOARD_URL = "https://app.deapi.ai"
 
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$"
@@ -40,7 +46,9 @@ MANAGEMENT_OFF = (
 
 
 def _error(exc: DeapiAPIError) -> dict[str, Any]:
-    if exc.status_code == 403:
+    """The answer for a refused call. A 403 is told apart by its code: the key's role, its
+    IP allowlist, or (no code) a suspended account, which no other key fixes."""
+    if exc.status_code == 403 and exc.code == FORBIDDEN_INSUFFICIENT_PERMISSIONS:
         return {
             "success": False,
             "error": (
@@ -50,6 +58,10 @@ def _error(exc: DeapiAPIError) -> dict[str, Any]:
             ),
             "action_url": KEYS_DASHBOARD_URL,
         }
+    if exc.status_code == 403 and exc.code == FORBIDDEN_IP_NOT_ALLOWED:
+        return {"success": False, "error": str(exc), "action_url": KEYS_DASHBOARD_URL}
+    if exc.status_code == 403:
+        return {"success": False, "error": str(exc)}
     if exc.status_code == 404:
         return {"success": False, "error": "Not found: no such key on this account."}
     return {"success": False, "error": f"API error: {exc}"}

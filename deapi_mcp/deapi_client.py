@@ -1,20 +1,22 @@
 """HTTP client for deAPI with authentication forwarding and retry logic."""
 
 import http.cookiejar
+import math
 from collections.abc import Mapping, Sequence
 from typing import IO, Any, Dict, Optional, Tuple, Union, cast
 from urllib.parse import quote
 
 import httpx
 
-# Low-level request client from the deAPI SDK. These are SDK-internal modules for
-# now; promote them to the SDK's public API in a later SDK release. The MCP keeps
-# its own client surface (below) and delegates only transport, retry and auth
-# forwarding to the SDK, so tool code is unchanged.
+# Low-level request client from the deAPI SDK. The client and its config are
+# SDK-internal modules for now; promote them to the SDK's public API in a later SDK
+# release. The MCP keeps its own client surface (below) and delegates only transport,
+# retry and auth forwarding to the SDK, so tool code is unchanged.
+from deapi_sdk import DeapiError as SdkError
+from deapi_sdk import NetworkError as SdkNetworkError
+from deapi_sdk import RateLimitError as SdkRateLimitError
 from deapi_sdk._client import AsyncHTTPClient
 from deapi_sdk._config import ClientConfig
-from deapi_sdk._exceptions import DeapiError as SdkError
-from deapi_sdk._exceptions import NetworkError as SdkNetworkError
 
 from .config import secret_value, settings
 from .observability import note_api_error, note_network_error
@@ -31,24 +33,37 @@ from .webhooks import get_job_registry, internal_webhooks_enabled
 # get_models() is what guarantees completeness.
 MODELS_PAGE_SIZE = 50
 
+# Rate limits (429). The SDK retries a 429 on any method, after the Retry-After the API
+# sends, but never sleeps longer than its `max_retry_after` for one retry: a longer
+# Retry-After still means "sleep the cap, then try again", not "give up". Its default
+# cap (60 s) times DEAPI_MAX_RETRIES could hold one tool call for minutes, far past
+# DEAPI_TOOL_MAX_WAIT and the ~60 s after which many MCP clients drop a call; a job
+# submitted after the client gave up runs and is charged, and the agent's retry pays
+# twice. So this server sleeps at most RATE_LIMIT_MAX_SLEEP per retry, and retries a
+# write (a job submission, a price quote, a key change) at most WRITE_MAX_RETRIES
+# times: a rate-limited submission then gives up within a few seconds, and the caller
+# is told when to try again. Reads keep DEAPI_MAX_RETRIES.
+RATE_LIMIT_MAX_SLEEP = 5.0
+WRITE_MAX_RETRIES = 1
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
 # Multipart uploads in either shape httpx accepts: a mapping of field name to
 # (filename, content, mime type), or a sequence of (field name, that tuple) pairs,
 # which allows a repeated field. Content is raw bytes or a binary file object.
 UploadPart = Tuple[str, Union[bytes, IO[bytes]], str]
 UploadFiles = Union[Mapping[str, UploadPart], Sequence[Tuple[str, UploadPart]]]
 
-# Mirrors the deAPI API's webhook validation rules:
-#   webhook_url    nullable|url:https|max:2048|required_with:webhook_secret
-#   webhook_secret sometimes|nullable|string|min:32|max:255
-WEBHOOK_SECRET_MIN_LENGTH = 32
-WEBHOOK_SECRET_MAX_LENGTH = 255
-WEBHOOK_URL_MAX_LENGTH = 2048
+KEYS_DASHBOARD_URL = "https://app.deapi.ai/settings/api-keys"
 
 # Appended to a 401 from deAPI: the key was refused, and reconnecting is the fix.
 KEY_REFUSED_HINT = (
     "deAPI did not accept the API key (revoked, deleted or mistyped). Reconnect with a valid "
-    "key from https://app.deapi.ai/settings/api-keys."
+    f"key from {KEYS_DASHBOARD_URL}."
 )
+
+# Codes the API sends with a 403 (an absent code means the account is suspended).
+FORBIDDEN_IP_NOT_ALLOWED = "ip_not_allowed"
+FORBIDDEN_INSUFFICIENT_PERMISSIONS = "insufficient_permissions"
 
 
 def _error_message(body: Dict[str, Any], fallback: str) -> str:
@@ -74,19 +89,90 @@ def _error_message(body: Dict[str, Any], fallback: str) -> str:
     return f"{message} [{'; '.join(details)}]"
 
 
+def _body_str(body: Optional[Dict[str, Any]], key: str) -> Optional[str]:
+    value = (body or {}).get(key)
+    return value if isinstance(value, str) and value else None
+
+
+def _rate_limited_message(message: str, retry_after: float, write: bool) -> str:
+    """A 429 the retries did not get past: when to try again, and that nothing ran."""
+    when = f"in {math.ceil(retry_after)} s" if retry_after > 0 else "shortly"
+    text = f"{message} Rate limited by deAPI: try again {when}."
+    if write:
+        # A 429 is answered before the request is processed: no job, no charge.
+        text += " The request was not processed and nothing was charged."
+    return text
+
+
+def _model_retired_message(
+    message: str, body: Optional[Dict[str, Any]], model: Optional[str]
+) -> str:
+    """A 410 `model_retired`: which model, since when, and what to use instead."""
+    retired_at = _body_str(body, "retired_at")
+    replacement = _body_str(body, "replacement")
+    name = f"The model '{model}'" if model else "The requested model"
+    text = f"{name} has been retired" + (f" (on {retired_at})" if retired_at else "") + "."
+    if replacement:
+        text += f" Use '{replacement}' instead."
+    else:
+        text += " Pick another model from get_available_models."
+    return f"{text} Nothing was charged. (API: {message})"
+
+
+def _forbidden_message(message: str, body: Optional[Dict[str, Any]]) -> str:
+    """A 403, told apart by its code the way the API (and the deAPI SDK) does.
+
+    Only a JSON answer from the API counts: a 403 page from a proxy in between (no
+    JSON body) says nothing about the account, so it keeps its own text.
+    """
+    if not body:
+        return message
+    code = _body_str(body, "code")
+    if code == FORBIDDEN_IP_NOT_ALLOWED:
+        return (
+            "The API key does not accept requests from this address: it has an IP allowlist, "
+            "and calls reach deAPI from this MCP server, not from your device. Allow the "
+            "server's address or remove the allowlist in the deAPI dashboard "
+            f"({KEYS_DASHBOARD_URL}), or connect with another key. (API: {message})"
+        )
+    if code == FORBIDDEN_INSUFFICIENT_PERMISSIONS:
+        return (
+            "The API key's role does not allow this: it needs an ADMIN key. Use the deAPI "
+            f"dashboard ({KEYS_DASHBOARD_URL}) or connect with an ADMIN key. (API: {message})"
+        )
+    if code is None:
+        # Only a 403 without a code means the account itself is suspended.
+        return (
+            "The deAPI account is suspended, so the API refuses every request. Contact deAPI "
+            f"support. (API: {message})"
+        )
+    return f"{message} (code: {code})"
+
+
 class DeapiAPIError(Exception):
-    """Custom exception for deAPI errors."""
+    """Custom exception for deAPI errors.
+
+    ``retry_after`` is the wait the API asked for with a 429, in seconds (0 when it
+    named none), and None for any other error.
+    """
 
     def __init__(
         self,
         message: str,
         status_code: Optional[int] = None,
         response: Optional[Dict[str, Any]] = None,
+        retry_after: Optional[float] = None,
     ):
         super().__init__(message)
         self.status_code = status_code
         self.response = response
+        self.retry_after = retry_after
         note_api_error(status_code, response)
+
+    @property
+    def code(self) -> Optional[str]:
+        """The machine-readable code the API sent with the error, if any."""
+        return _body_str(self.response, "code")
 
 
 class DeapiRequestError(DeapiAPIError):
@@ -105,11 +191,11 @@ class DeapiRequestError(DeapiAPIError):
 def webhook_payload_fields(
     webhook_url: Optional[str], webhook_secret: Optional[str]
 ) -> Dict[str, str]:
-    """Return the webhook fields to add to a job payload, validated locally.
+    """Return the webhook fields to add to a job payload, checked locally.
 
-    The API enforces these rules itself, but a 422 arriving after the caller
-    has assembled a whole request is a poor way to learn a secret is too short.
-    Checking here gives one clear message and no wasted round trip.
+    Only the rules that are not limits are checked here: a secret needs a URL,
+    and the URL must be https. Lengths are the API's to set and may change, so
+    a URL or secret of the wrong length is sent, and the API's 422 says why.
 
     Returns an empty dict when neither value is given.
     """
@@ -122,16 +208,9 @@ def webhook_payload_fields(
     assert webhook_url  # both early exits above leave a non-empty URL here
     if not webhook_url.lower().startswith("https://"):
         raise DeapiRequestError("webhook_url must use https")
-    if len(webhook_url) > WEBHOOK_URL_MAX_LENGTH:
-        raise DeapiRequestError(f"webhook_url must be at most {WEBHOOK_URL_MAX_LENGTH} characters")
 
     fields = {"webhook_url": webhook_url}
     if webhook_secret:
-        if not WEBHOOK_SECRET_MIN_LENGTH <= len(webhook_secret) <= WEBHOOK_SECRET_MAX_LENGTH:
-            raise DeapiRequestError(
-                f"webhook_secret must be {WEBHOOK_SECRET_MIN_LENGTH}-"
-                f"{WEBHOOK_SECRET_MAX_LENGTH} characters"
-            )
         fields["webhook_secret"] = webhook_secret
     return fields
 
@@ -190,24 +269,36 @@ class DeapiClient:
         self.base_url = settings.deapi_api_base_url
         self.api_version = settings.deapi_api_version
         self._http: Optional[AsyncHTTPClient] = None
+        self._http_write: Optional[AsyncHTTPClient] = None
 
-    async def __aenter__(self) -> "DeapiClient":
-        """Async context manager entry."""
+    def _sdk_client(self, max_retries: int) -> AsyncHTTPClient:
         config = ClientConfig(
             api_key=self.api_token,
             base_url=self.base_url,
             timeout=settings.http_timeout,
-            max_retries=settings.max_retries,
+            max_retries=max_retries,
             api_version=self.api_version,
+            max_retry_after=RATE_LIMIT_MAX_SLEEP,
         )
         # Share the process-wide transport; auth rides each request, so the pool
         # is safe to reuse across users. We don't own it, so our close is a no-op.
-        self._http = AsyncHTTPClient(config, _shared_http_client(), owns_http_client=False)
+        return AsyncHTTPClient(config, _shared_http_client(), owns_http_client=False)
+
+    async def __aenter__(self) -> "DeapiClient":
+        """Async context manager entry.
+
+        Two SDK clients over the one shared transport, differing only in how often
+        they retry: the SDK takes one retry count for every method, and a write
+        must give up on a rate limit sooner than a read (see WRITE_MAX_RETRIES).
+        """
+        self._http = self._sdk_client(settings.max_retries)
+        self._http_write = self._sdk_client(min(settings.max_retries, WRITE_MAX_RETRIES))
         return self
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         """Async context manager exit. The transport is shared, so nothing to close."""
         self._http = None
+        self._http_write = None
 
     async def _send(
         self,
@@ -223,17 +314,20 @@ class DeapiClient:
         The SDK client forwards auth per request, retries only what is safe to
         resend (never a POST that may have reached the server) and caps the
         honoured Retry-After. A non-2xx response arrives as a typed SDK error,
-        translated here to DeapiAPIError (preserving the message the tools show);
+        translated here to DeapiAPIError (preserving the message the tools show,
+        and saying what to do for a rate limit, a retired model or a refusal);
         a transport failure propagates for _request to note and re-raise.
         """
-        if self._http is None:
+        if self._http is None or self._http_write is None:
             raise RuntimeError("Client not initialized. Use async context manager.")
 
+        write = method.upper() not in _SAFE_METHODS
+        transport = self._http_write if write else self._http
         url = f"{self.base_url}/api/{self.api_version}/{endpoint}"
         try:
             return cast(
                 Dict[str, Any],
-                await self._http.request(
+                await transport.request(
                     method,
                     url,
                     json=json_data,
@@ -251,6 +345,7 @@ class DeapiClient:
                 message = _error_message(body, f"HTTP {status}" if status else str(exc))
             else:
                 message = exc.message or (f"HTTP {status}" if status else str(exc))
+            retry_after: Optional[float] = None
             if status == 401:
                 # The key itself is refused (revoked, deleted or wrong). Remember it, so the
                 # client's next request fails authentication and it signs in again, and
@@ -259,7 +354,23 @@ class DeapiClient:
 
                 note_key_refused(self.api_token)
                 message = f"{message} {KEY_REFUSED_HINT}"
-            raise DeapiAPIError(message=message, status_code=status, response=body) from exc
+            elif status == 403:
+                message = _forbidden_message(message, body)
+            elif status == 410 and (
+                _body_str(body, "code") == "model_retired" or "retired_at" in (body or {})
+            ):
+                payload = json_data if json_data is not None else data
+                model = payload.get("model") if isinstance(payload, dict) else None
+                message = _model_retired_message(
+                    message, body, model if isinstance(model, str) else None
+                )
+            elif isinstance(exc, SdkRateLimitError):
+                # The SDK keeps the API's own Retry-After here, not the capped sleep.
+                retry_after = exc.retry_after
+                message = _rate_limited_message(message, retry_after, write)
+            raise DeapiAPIError(
+                message=message, status_code=status, response=body, retry_after=retry_after
+            ) from exc
 
     async def _request(
         self,
