@@ -1,0 +1,2576 @@
+{
+ "data": [
+  {
+   "name": "Veo 3.1",
+   "slug": "veo-3.1",
+   "inference_types": [
+    "txt2video"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_fps": 24,
+     "min_fps": 24,
+     "max_side": 1920,
+     "min_side": 720,
+     "max_ratio": 1.78,
+     "max_steps": 1,
+     "max_width": 1920,
+     "min_steps": 1,
+     "min_width": 720,
+     "max_frames": 193,
+     "max_height": 1920,
+     "max_pixels": 2073600,
+     "min_frames": 97,
+     "min_height": 720,
+     "dimension_multiple": 8
+    },
+    "defaults": {
+     "fps": 24,
+     "steps": 1,
+     "width": 1280,
+     "frames": 97,
+     "height": 720,
+     "prompt": "Generate a test video"
+    },
+    "features": {
+     "supports_guidance": false,
+     "supports_negative_prompt": false
+    }
+   }
+  },
+  {
+   "name": "Veo 3.1 Fast",
+   "slug": "veo-3.1-fast",
+   "inference_types": [
+    "txt2video"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_fps": 24,
+     "min_fps": 24,
+     "max_side": 1920,
+     "min_side": 720,
+     "max_ratio": 1.78,
+     "max_steps": 1,
+     "max_width": 1920,
+     "min_steps": 1,
+     "min_width": 720,
+     "max_frames": 193,
+     "max_height": 1920,
+     "max_pixels": 2073600,
+     "min_frames": 97,
+     "min_height": 720,
+     "dimension_multiple": 8
+    },
+    "defaults": {
+     "fps": 24,
+     "steps": 1,
+     "width": 1280,
+     "frames": 97,
+     "height": 720,
+     "prompt": "Generate a test video"
+    },
+    "features": {
+     "supports_guidance": false,
+     "supports_negative_prompt": false
+    }
+   }
+  },
+  {
+   "name": "Kling 4.0",
+   "slug": "kling-4",
+   "inference_types": [
+    "txt2video",
+    "img2video"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_fps": 24,
+     "min_fps": 24,
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": 2.34,
+     "max_width": 2520,
+     "min_width": 720,
+     "max_frames": 721,
+     "max_height": 1920,
+     "max_pixels": 2722000,
+     "min_frames": 73,
+     "min_height": 720,
+     "max_ref_files": 0,
+     "max_ref_audios": 0,
+     "max_ref_images": 0,
+     "max_ref_videos": 0,
+     "dimension_multiple": 2,
+     "max_ref_audio_duration": 0,
+     "max_ref_video_duration": null,
+     "min_ref_audio_duration": 0,
+     "min_ref_video_duration": null
+    },
+    "defaults": {
+     "fps": 24,
+     "width": 1280,
+     "frames": 121,
+     "height": 720,
+     "prompt": "A red fox walks slowly through fresh snow in a quiet pine forest, soft morning light, cinematic"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_guidance": false,
+     "supports_audio_refs": null,
+     "supports_image_refs": null,
+     "supports_last_frame": true,
+     "supports_video_refs": null,
+     "supports_negative_prompt": false
+    }
+   }
+  },
+  {
+   "name": "GPT Image 2.6",
+   "slug": "gpt-image-2.6",
+   "inference_types": [
+    "img2img",
+    "txt2img"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": 3840,
+     "min_side": 640,
+     "max_ratio": 3,
+     "max_width": 3840,
+     "min_width": 640,
+     "max_height": 3840,
+     "max_pixels": 8294400,
+     "min_height": 640,
+     "quality_options": [
+      "low",
+      "medium",
+      "high",
+      "auto"
+     ],
+     "resolution_step": 16,
+     "max_input_images": 5,
+     "dimension_multiple": 16
+    },
+    "defaults": {
+     "width": 1024,
+     "height": 768,
+     "prompt": "Ai image",
+     "quality": "medium"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_quality": true,
+     "supports_guidance": false,
+     "supports_negative_prompt": false,
+     "supports_custom_output_size": true
+    }
+   }
+  },
+  {
+   "name": "Seedance 2.5",
+   "slug": "seedance-2.5",
+   "inference_types": [
+    "img2video",
+    "txt2video"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_fps": 24,
+     "min_fps": 24,
+     "max_side": 2206,
+     "min_side": 432,
+     "max_ratio": 2.34,
+     "max_width": 2206,
+     "min_width": 432,
+     "max_frames": 721,
+     "max_height": 2206,
+     "max_pixels": 2090000,
+     "min_frames": 97,
+     "min_height": 432,
+     "max_ref_files": 12,
+     "max_ref_audios": 3,
+     "max_ref_images": 9,
+     "max_ref_videos": 1,
+     "dimension_multiple": 2,
+     "max_ref_audio_duration": 30.2,
+     "max_ref_video_duration": 30.2,
+     "min_ref_audio_duration": 1.8,
+     "min_ref_video_duration": 1.8,
+     "min_ref_image_ratio": 0.25,
+     "max_ref_image_ratio": 4
+    },
+    "defaults": {
+     "fps": 24,
+     "width": 1280,
+     "frames": 121,
+     "height": 720,
+     "prompt": "Generate video"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_guidance": false,
+     "supports_audio_refs": true,
+     "supports_image_refs": true,
+     "supports_last_frame": true,
+     "supports_video_refs": true,
+     "supports_negative_prompt": false
+    }
+   }
+  },
+  {
+   "name": "LightOnOCR-3-4B",
+   "slug": "LightOnOcr_3_4B_Q8",
+   "inference_types": [
+    "img2txt"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_width": 4096,
+     "min_width": 128,
+     "max_height": 4096,
+     "max_pixels": null,
+     "min_height": 127,
+     "dimension_multiple": null
+    }
+   }
+  },
+  {
+   "name": "Nano Banana 2.1",
+   "slug": "nano-banana-2.1",
+   "inference_types": [
+    "txt2img",
+    "img2img"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": 11712,
+     "min_side": 352,
+     "max_ratio": 8.4,
+     "max_width": 11712,
+     "min_width": 352,
+     "max_height": 11712,
+     "max_pixels": 17203200,
+     "min_height": 352,
+     "quality_options": [],
+     "resolution_step": 16,
+     "max_input_images": 5,
+     "dimension_multiple": 16
+    },
+    "defaults": {
+     "width": 1024,
+     "height": 1024,
+     "prompt": "test",
+     "quality": null
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_quality": false,
+     "supports_guidance": false,
+     "supports_negative_prompt": false,
+     "supports_custom_output_size": true
+    }
+   }
+  },
+  {
+   "name": "MiniMax Music3 11B INT8",
+   "slug": "MiniMaxMusic3_11B_INT8",
+   "inference_types": [
+    "txt2music"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_bpm": 30,
+     "min_bpm": 30,
+     "max_steps": 30,
+     "min_steps": 30,
+     "max_caption": 2000,
+     "min_caption": 3,
+     "max_duration": 300,
+     "max_guidance": 1.7,
+     "min_duration": 20,
+     "min_guidance": 1.7,
+     "output_formats": [
+      "mp3"
+     ],
+     "max_ref_audio_duration": 0,
+     "min_ref_audio_duration": 0,
+     "max_duration_by_format": {
+      "mp3": 2595
+     }
+    },
+    "defaults": {
+     "format": "mp3"
+    },
+    "features": {
+     "supports_bpm": true,
+     "supports_keyscale": true,
+     "supports_timesignature": true,
+     "supports_vocal_language": true,
+     "supports_reference_audio": true
+    }
+   }
+  },
+  {
+   "name": "GPT Image 2.5",
+   "slug": "gpt-image-2.5",
+   "inference_types": [
+    "txt2img",
+    "img2img"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": 3840,
+     "min_side": 640,
+     "max_ratio": 3,
+     "max_width": 3840,
+     "min_width": 640,
+     "max_height": 3840,
+     "max_pixels": 8294400,
+     "min_height": 640,
+     "quality_options": [
+      "low",
+      "medium",
+      "high",
+      "auto"
+     ],
+     "resolution_step": 16,
+     "max_input_images": 5,
+     "dimension_multiple": 16
+    },
+    "defaults": {
+     "width": 1024,
+     "height": 768,
+     "prompt": "a",
+     "quality": "high"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_quality": true,
+     "supports_guidance": false,
+     "supports_negative_prompt": false,
+     "supports_custom_output_size": true
+    }
+   }
+  },
+  {
+   "name": "Marlin 2B",
+   "slug": "Marlin_2B",
+   "inference_types": [
+    "video2desc",
+    "video_file2desc"
+   ],
+   "tags": [
+    "new"
+   ],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "available_presets": [
+      "fast",
+      "balanced",
+      "detail"
+     ],
+     "max_video_duration_seconds": 7200
+    },
+    "features": {
+     "supports_presets": true
+    }
+   }
+  },
+  {
+   "name": "LTX-2.5 22B Distilled INT8",
+   "slug": "Ltx2_5_22B_Dist_INT8",
+   "inference_types": [
+    "img2video",
+    "txt2video",
+    "audio2video"
+   ],
+   "tags": [
+    "new"
+   ],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_fps": 24,
+     "min_fps": 24,
+     "max_side": 1344,
+     "min_side": 512,
+     "max_ratio": 2,
+     "max_width": 1344,
+     "min_width": 512,
+     "max_frames": 241,
+     "max_height": 1344,
+     "max_pixels": 1032192,
+     "min_frames": 49,
+     "min_height": 512,
+     "max_ref_files": null,
+     "max_ref_audios": null,
+     "max_ref_images": null,
+     "max_ref_videos": null,
+     "dimension_multiple": 64,
+     "max_ref_audio_duration": 10,
+     "max_ref_video_duration": null,
+     "min_ref_audio_duration": 1,
+     "min_ref_video_duration": null
+    },
+    "defaults": {
+     "fps": 24,
+     "width": 768,
+     "frames": 120,
+     "height": 768,
+     "prompt": "Prompt"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_guidance": false,
+     "supports_audio_refs": null,
+     "supports_image_refs": null,
+     "supports_last_frame": true,
+     "supports_video_refs": null,
+     "supports_negative_prompt": false
+    }
+   }
+  },
+  {
+   "name": "MiniMax H3 33B Turbo INT8",
+   "slug": "MiniMaxH3_33B_Turbo_INT8",
+   "inference_types": [
+    "img2video",
+    "txt2video"
+   ],
+   "tags": [
+    "new"
+   ],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_fps": 24,
+     "min_fps": 24,
+     "max_side": 1344,
+     "min_side": 512,
+     "max_ratio": null,
+     "max_width": 1344,
+     "min_width": 512,
+     "max_frames": 243,
+     "max_height": 1344,
+     "max_pixels": 1032192,
+     "min_frames": 56,
+     "min_height": 512,
+     "max_ref_files": 3,
+     "max_ref_audios": 3,
+     "max_ref_images": 3,
+     "max_ref_videos": 1,
+     "dimension_multiple": 32,
+     "max_ref_audio_duration": 10,
+     "max_ref_video_duration": 2.3,
+     "min_ref_audio_duration": 1,
+     "min_ref_video_duration": 0.5,
+     "min_ref_image_ratio": 0.25,
+     "max_ref_image_ratio": 4
+    },
+    "defaults": {
+     "fps": 24,
+     "width": 1344,
+     "frames": 124,
+     "height": 768,
+     "prompt": "Prompt"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_guidance": false,
+     "supports_audio_refs": true,
+     "supports_image_refs": true,
+     "supports_last_frame": true,
+     "supports_video_refs": true,
+     "supports_negative_prompt": false
+    }
+   }
+  },
+  {
+   "name": "Whisper Large V3 CT2",
+   "slug": "WhisperLargeV3Ct2",
+   "inference_types": [
+    "audio2text",
+    "video2text",
+    "audio_file2text",
+    "video_file2text"
+   ],
+   "tags": [
+    "new"
+   ],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "languages": [],
+     "output_format": "json",
+     "timestamp_levels": [
+      "segment",
+      "word"
+     ]
+    },
+    "features": {
+     "supports_timestamps": true,
+     "supports_diarization": true
+    }
+   }
+  },
+  {
+   "name": "Nano Banana 2",
+   "slug": "nano-banana-2",
+   "inference_types": [
+    "txt2img"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": 4096,
+     "min_side": 176,
+     "max_ratio": 8.4,
+     "max_width": 4096,
+     "min_width": 176,
+     "max_height": 4096,
+     "max_pixels": 16777216,
+     "min_height": 176,
+     "quality_options": [],
+     "resolution_step": 16,
+     "max_input_images": 5,
+     "dimension_multiple": 16
+    },
+    "defaults": {
+     "width": 1024,
+     "height": 1024,
+     "prompt": "abc",
+     "quality": null
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_quality": false,
+     "supports_guidance": false,
+     "supports_negative_prompt": false,
+     "supports_custom_output_size": false
+    }
+   }
+  },
+  {
+   "name": "GPT Image 2",
+   "slug": "gpt-image-2",
+   "inference_types": [
+    "img2img",
+    "txt2img"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_width": 2048,
+     "min_width": 512,
+     "max_height": 2048,
+     "max_pixels": null,
+     "min_height": 512,
+     "quality_options": [
+      "low",
+      "medium",
+      "high",
+      "auto"
+     ],
+     "resolution_step": 64,
+     "max_input_images": 2,
+     "dimension_multiple": null
+    },
+    "defaults": {
+     "width": 1024,
+     "height": 1024,
+     "prompt": "a",
+     "quality": "medium"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_quality": true,
+     "supports_guidance": false,
+     "supports_negative_prompt": false,
+     "supports_custom_output_size": false
+    }
+   }
+  },
+  {
+   "name": "GPT Image 1.5",
+   "slug": "gpt-image-1.5",
+   "inference_types": [
+    "img2img",
+    "txt2img"
+   ],
+   "tags": [
+    "external"
+   ],
+   "status": "test_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_width": 1536,
+     "min_width": 1024,
+     "max_height": 1536,
+     "max_pixels": null,
+     "min_height": 1024,
+     "quality_options": [
+      "low",
+      "medium",
+      "high"
+     ],
+     "resolution_step": 64,
+     "max_input_images": 2,
+     "dimension_multiple": null
+    },
+    "defaults": {
+     "width": 1024,
+     "height": 1024,
+     "prompt": "a",
+     "quality": "medium"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_quality": true,
+     "supports_guidance": false,
+     "supports_negative_prompt": false,
+     "supports_custom_output_size": false
+    }
+   }
+  },
+  {
+   "name": "Z-Anime Distill 8-Step INT8",
+   "slug": "ZAnimeDistill_8Step_INT8",
+   "inference_types": [
+    "txt2img"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_steps": 16,
+     "max_width": 2048,
+     "min_steps": 4,
+     "min_width": 128,
+     "max_height": 2048,
+     "max_pixels": null,
+     "min_height": 128,
+     "quality_options": [],
+     "resolution_step": 16,
+     "dimension_multiple": 16
+    },
+    "defaults": {
+     "steps": 8,
+     "width": 768,
+     "height": 768,
+     "quality": null,
+     "negative_prompt": "Negative prompt"
+    },
+    "features": {
+     "supports_steps": true,
+     "supports_quality": null,
+     "supports_guidance": false,
+     "supports_negative_prompt": true
+    }
+   }
+  },
+  {
+   "name": "FlashVSR Tiny",
+   "slug": "FlashVSR_Tiny",
+   "inference_types": [
+    "vid-upscale"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": 1344,
+     "min_side": 128,
+     "max_ratio": null,
+     "max_scale": 4,
+     "max_width": 1344,
+     "min_scale": 2,
+     "min_width": 128,
+     "max_height": 1344,
+     "max_pixels": 1032192,
+     "min_height": 128,
+     "dimension_multiple": null,
+     "max_video_duration_seconds": 11
+    }
+   }
+  },
+  {
+   "name": "RealESRGAN Video x2",
+   "slug": "RealESRGAN_Vid_x2",
+   "inference_types": [
+    "vid-upscale"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": 1344,
+     "min_side": 128,
+     "max_ratio": null,
+     "max_scale": null,
+     "max_width": 1344,
+     "min_scale": null,
+     "min_width": 128,
+     "max_height": 1344,
+     "max_pixels": 1032192,
+     "min_height": 128,
+     "dimension_multiple": null,
+     "max_video_duration_seconds": 20
+    }
+   }
+  },
+  {
+   "name": "RealESRGAN Video x4",
+   "slug": "RealESRGAN_Vid_x4",
+   "inference_types": [
+    "vid-upscale"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": 1344,
+     "min_side": 128,
+     "max_ratio": null,
+     "max_scale": null,
+     "max_width": 1344,
+     "min_scale": null,
+     "min_width": 128,
+     "max_height": 1344,
+     "max_pixels": 1032192,
+     "min_height": 128,
+     "dimension_multiple": null,
+     "max_video_duration_seconds": 15
+    }
+   }
+  },
+  {
+   "name": "ACE-Step 1.5 XL Base INT8",
+   "slug": "AceStep_1_5_XL_Base_INT8",
+   "inference_types": [
+    "txt2music"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_bpm": 200,
+     "min_bpm": 50,
+     "max_steps": 100,
+     "min_steps": 5,
+     "max_caption": 300,
+     "min_caption": 3,
+     "max_duration": 300,
+     "max_guidance": 20,
+     "min_duration": 30,
+     "min_guidance": 3,
+     "output_formats": [
+      "mp3"
+     ],
+     "max_ref_audio_duration": 60,
+     "min_ref_audio_duration": 5,
+     "max_duration_by_format": {
+      "mp3": 2595
+     }
+    },
+    "defaults": {
+     "format": "mp3"
+    },
+    "features": {
+     "supports_bpm": true,
+     "supports_keyscale": true,
+     "supports_timesignature": true,
+     "supports_vocal_language": true,
+     "supports_reference_audio": true
+    }
+   }
+  },
+  {
+   "name": "ACE-Step 1.5 XL Turbo INT8",
+   "slug": "AceStep_1_5_XL_Turbo_INT8",
+   "inference_types": [
+    "txt2music"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_bpm": 200,
+     "min_bpm": 50,
+     "max_steps": 8,
+     "min_steps": 8,
+     "max_caption": 300,
+     "min_caption": 3,
+     "max_duration": 300,
+     "max_guidance": 1,
+     "min_duration": 10,
+     "min_guidance": 1,
+     "output_formats": [
+      "mp3"
+     ],
+     "max_ref_audio_duration": 60,
+     "min_ref_audio_duration": 5,
+     "max_duration_by_format": {
+      "mp3": 2595
+     }
+    },
+    "defaults": {
+     "steps": 8,
+     "format": "mp3",
+     "guidance": 1
+    },
+    "features": {
+     "supports_bpm": true,
+     "supports_keyscale": true,
+     "supports_timesignature": true,
+     "supports_vocal_language": true,
+     "supports_reference_audio": true
+    }
+   }
+  },
+  {
+   "name": "LTX-2.3 22B Distilled INT8",
+   "slug": "Ltx2_3_22B_Dist_INT8",
+   "inference_types": [
+    "img2video",
+    "txt2video",
+    "audio2video"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_fps": 24,
+     "min_fps": 24,
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_width": 1024,
+     "min_width": 512,
+     "max_frames": 241,
+     "max_height": 1024,
+     "max_pixels": null,
+     "min_frames": 49,
+     "min_height": 512,
+     "max_ref_files": null,
+     "max_ref_audios": null,
+     "max_ref_images": null,
+     "max_ref_videos": null,
+     "dimension_multiple": null,
+     "max_ref_audio_duration": 11,
+     "max_ref_video_duration": null,
+     "min_ref_audio_duration": 1,
+     "min_ref_video_duration": null
+    },
+    "defaults": {
+     "fps": 24,
+     "width": 768,
+     "frames": 120,
+     "height": 768,
+     "prompt": "Prompt"
+    },
+    "features": {
+     "supports_steps": false,
+     "supports_guidance": false,
+     "supports_audio_refs": null,
+     "supports_image_refs": null,
+     "supports_last_frame": true,
+     "supports_video_refs": null,
+     "supports_negative_prompt": false
+    }
+   }
+  },
+  {
+   "name": "Qwen3 TTS VoiceDesign",
+   "slug": "Qwen3_TTS_12Hz_1_7B_VoiceDesign",
+   "inference_types": [
+    "txt2audio"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_text": 5000,
+     "min_text": 10,
+     "max_speed": 1,
+     "min_speed": 1,
+     "output_formats": [
+      "mp3"
+     ],
+     "available_ratios": [
+      24000
+     ],
+     "max_ref_audio_duration": null,
+     "min_ref_audio_duration": null
+    },
+    "defaults": {
+     "lang": "English",
+     "speed": 1,
+     "voice": "default",
+     "format": "mp3",
+     "sample_rate": 24000
+    },
+    "features": {
+     "supports_voice_clone": false,
+     "supports_custom_voice": false,
+     "supports_voice_design": true
+    }
+   },
+   "languages": [
+    {
+     "name": "English",
+     "slug": "English",
+     "voices": []
+    },
+    {
+     "name": "Italian",
+     "slug": "Italian",
+     "voices": []
+    },
+    {
+     "name": "Spanish",
+     "slug": "Spanish",
+     "voices": []
+    },
+    {
+     "name": "Portuguese",
+     "slug": "Portuguese",
+     "voices": []
+    },
+    {
+     "name": "Russian",
+     "slug": "Russian",
+     "voices": []
+    },
+    {
+     "name": "French",
+     "slug": "French",
+     "voices": []
+    },
+    {
+     "name": "German",
+     "slug": "German",
+     "voices": []
+    },
+    {
+     "name": "Korean",
+     "slug": "Korean",
+     "voices": []
+    },
+    {
+     "name": "Japanese",
+     "slug": "Japanese",
+     "voices": []
+    },
+    {
+     "name": "Chinese",
+     "slug": "Chinese",
+     "voices": []
+    }
+   ]
+  },
+  {
+   "name": "Qwen3 TTS VoiceClone",
+   "slug": "Qwen3_TTS_12Hz_1_7B_Base",
+   "inference_types": [
+    "txt2audio"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_text": 5000,
+     "min_text": 10,
+     "max_speed": 1,
+     "min_speed": 1,
+     "output_formats": [
+      "mp3"
+     ],
+     "available_ratios": [
+      24000
+     ],
+     "max_ref_audio_duration": 15,
+     "min_ref_audio_duration": 5
+    },
+    "defaults": {
+     "lang": "English",
+     "speed": 1,
+     "voice": "default",
+     "format": "mp3",
+     "sample_rate": 24000
+    },
+    "features": {
+     "supports_voice_clone": true,
+     "supports_custom_voice": false,
+     "supports_voice_design": false
+    }
+   },
+   "languages": [
+    {
+     "name": "English",
+     "slug": "English",
+     "voices": []
+    },
+    {
+     "name": "Italian",
+     "slug": "Italian",
+     "voices": []
+    },
+    {
+     "name": "Spanish",
+     "slug": "Spanish",
+     "voices": []
+    },
+    {
+     "name": "Portuguese",
+     "slug": "Portuguese",
+     "voices": []
+    },
+    {
+     "name": "Russian",
+     "slug": "Russian",
+     "voices": []
+    },
+    {
+     "name": "French",
+     "slug": "French",
+     "voices": []
+    },
+    {
+     "name": "German",
+     "slug": "German",
+     "voices": []
+    },
+    {
+     "name": "Korean",
+     "slug": "Korean",
+     "voices": []
+    },
+    {
+     "name": "Japanese",
+     "slug": "Japanese",
+     "voices": []
+    },
+    {
+     "name": "Chinese",
+     "slug": "Chinese",
+     "voices": []
+    }
+   ]
+  },
+  {
+   "name": "Qwen3 TTS CustomVoice",
+   "slug": "Qwen3_TTS_12Hz_1_7B_CustomVoice",
+   "inference_types": [
+    "txt2audio"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_text": 5000,
+     "min_text": 10,
+     "max_speed": 1,
+     "min_speed": 1,
+     "output_formats": [
+      "mp3"
+     ],
+     "available_ratios": [
+      24000
+     ],
+     "max_ref_audio_duration": null,
+     "min_ref_audio_duration": null
+    },
+    "defaults": {
+     "lang": "English",
+     "speed": 1,
+     "voice": "Vivian",
+     "format": "mp3",
+     "sample_rate": 24000
+    },
+    "features": {
+     "supports_voice_clone": false,
+     "supports_custom_voice": true,
+     "supports_voice_design": false
+    }
+   },
+   "languages": [
+    {
+     "name": "Chinese",
+     "slug": "Chinese",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "English",
+     "slug": "English",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "Japanese",
+     "slug": "Japanese",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "Korean",
+     "slug": "Korean",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "German",
+     "slug": "German",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "French",
+     "slug": "French",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "Russian",
+     "slug": "Russian",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "Portuguese",
+     "slug": "Portuguese",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "Spanish",
+     "slug": "Spanish",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "Italian",
+     "slug": "Italian",
+     "voices": [
+      {
+       "name": "Vivian",
+       "slug": "Vivian",
+       "gender": "male"
+      },
+      {
+       "name": "Serena",
+       "slug": "Serena",
+       "gender": "female"
+      },
+      {
+       "name": "Uncle_Fu",
+       "slug": "Uncle_Fu",
+       "gender": "male"
+      },
+      {
+       "name": "Dylan",
+       "slug": "Dylan",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "Eric",
+       "gender": "male"
+      },
+      {
+       "name": "Ryan",
+       "slug": "Ryan",
+       "gender": "male"
+      },
+      {
+       "name": "Aiden",
+       "slug": "Aiden",
+       "gender": "male"
+      },
+      {
+       "name": "Ono_Anna",
+       "slug": "Ono_Anna",
+       "gender": "female"
+      },
+      {
+       "name": "Sohee",
+       "slug": "Sohee",
+       "gender": "female"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Chatterbox",
+   "slug": "Chatterbox",
+   "inference_types": [
+    "txt2audio"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_text": 2000,
+     "min_text": 10,
+     "max_speed": 1,
+     "min_speed": 1,
+     "output_formats": [
+      "mp3"
+     ],
+     "available_ratios": [
+      24000
+     ],
+     "max_ref_audio_duration": null,
+     "min_ref_audio_duration": null
+    },
+    "defaults": {
+     "lang": "en",
+     "speed": 1,
+     "voice": "default",
+     "format": "mp3",
+     "sample_rate": 24000
+    },
+    "features": {
+     "supports_voice_clone": false,
+     "supports_custom_voice": true,
+     "supports_voice_design": false
+    }
+   },
+   "languages": [
+    {
+     "name": "Arabic",
+     "slug": "ar",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Danish",
+     "slug": "da",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "German",
+     "slug": "de",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Greek",
+     "slug": "el",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "English",
+     "slug": "en",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Spanish",
+     "slug": "es",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Finnish",
+     "slug": "fi",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "French",
+     "slug": "fr",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Hebrew",
+     "slug": "he",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Hindi",
+     "slug": "hi",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Italian",
+     "slug": "it",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Japanese",
+     "slug": "ja",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Korean",
+     "slug": "ko",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Malay",
+     "slug": "ms",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Dutch",
+     "slug": "nl",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Norwegian",
+     "slug": "no",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Polish",
+     "slug": "pl",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Portuguese",
+     "slug": "pt",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Russian",
+     "slug": "ru",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Swedish",
+     "slug": "sv",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Swahili",
+     "slug": "sw",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Turkish",
+     "slug": "tr",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Chinese",
+     "slug": "zh",
+     "voices": [
+      {
+       "name": "Default",
+       "slug": "default",
+       "gender": "male"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "FLUX.2 Klein 4B BF16",
+   "slug": "Flux_2_Klein_4B_BF16",
+   "inference_types": [
+    "txt2img",
+    "img2img"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_steps": 4,
+     "max_width": 1536,
+     "min_steps": 4,
+     "min_width": 256,
+     "max_height": 1536,
+     "max_pixels": null,
+     "min_height": 256,
+     "quality_options": [],
+     "resolution_step": 16,
+     "max_input_images": 3,
+     "dimension_multiple": null
+    },
+    "defaults": {
+     "steps": 4,
+     "width": 1024,
+     "height": 1024,
+     "prompt": "Prompt",
+     "quality": null
+    },
+    "features": {
+     "supports_steps": true,
+     "supports_quality": null,
+     "supports_guidance": false,
+     "supports_negative_prompt": false,
+     "supports_custom_output_size": true
+    }
+   }
+  },
+  {
+   "name": "RealESRGAN x4",
+   "slug": "RealESRGAN_x4",
+   "inference_types": [
+    "img-upscale"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_width": 2048,
+     "min_width": 128,
+     "max_height": 2048,
+     "max_pixels": null,
+     "min_height": 128,
+     "dimension_multiple": null
+    }
+   }
+  },
+  {
+   "name": "Ben2",
+   "slug": "Ben2",
+   "inference_types": [
+    "img-rmbg"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_width": 2048,
+     "min_width": 128,
+     "max_height": 2048,
+     "max_pixels": null,
+     "min_height": 128,
+     "dimension_multiple": null
+    }
+   }
+  },
+  {
+   "name": "Z-Image-Turbo INT8",
+   "slug": "ZImageTurbo_INT8",
+   "inference_types": [
+    "txt2img"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_steps": 50,
+     "max_width": 2048,
+     "min_steps": 1,
+     "min_width": 128,
+     "max_height": 2048,
+     "max_pixels": null,
+     "min_height": 128,
+     "quality_options": [],
+     "resolution_step": 16,
+     "dimension_multiple": 16
+    },
+    "defaults": {
+     "steps": 8,
+     "width": 768,
+     "height": 768,
+     "quality": null,
+     "negative_prompt": "Negative prompt"
+    },
+    "features": {
+     "supports_steps": true,
+     "supports_quality": null,
+     "supports_guidance": false,
+     "supports_negative_prompt": true
+    }
+   }
+  },
+  {
+   "name": "Qwen-Image-Edit Plus NF4",
+   "slug": "QwenImageEdit_Plus_NF4",
+   "inference_types": [
+    "img2img"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_steps": 50,
+     "max_width": 1024,
+     "min_steps": 1,
+     "min_width": 256,
+     "max_height": 1024,
+     "max_pixels": null,
+     "min_height": 256,
+     "quality_options": [],
+     "max_input_images": 1,
+     "dimension_multiple": null
+    },
+    "defaults": {
+     "steps": 40,
+     "width": 768,
+     "height": 768,
+     "prompt": "Prompt",
+     "quality": null,
+     "negative_prompt": "Negative prompt"
+    },
+    "features": {
+     "supports_steps": true,
+     "supports_quality": null,
+     "supports_guidance": false,
+     "supports_negative_prompt": true,
+     "supports_custom_output_size": false
+    }
+   }
+  },
+  {
+   "name": "LTX-Video-0.9.8 13B",
+   "slug": "Ltxv_13B_0_9_8_Distilled_FP8",
+   "inference_types": [
+    "img2video",
+    "txt2video"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_fps": 30,
+     "min_fps": 30,
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_steps": 1,
+     "max_width": 768,
+     "min_steps": 1,
+     "min_width": 256,
+     "max_frames": 120,
+     "max_height": 768,
+     "max_pixels": null,
+     "min_frames": 30,
+     "min_height": 256,
+     "max_ref_files": null,
+     "max_ref_audios": null,
+     "max_ref_images": null,
+     "max_ref_videos": null,
+     "dimension_multiple": null,
+     "max_ref_audio_duration": null,
+     "max_ref_video_duration": null,
+     "min_ref_audio_duration": null,
+     "min_ref_video_duration": null
+    },
+    "defaults": {
+     "fps": 30,
+     "steps": 1,
+     "width": 512,
+     "frames": 120,
+     "height": 512,
+     "prompt": "Prompt",
+     "negative_prompt": "Negative prompt"
+    },
+    "features": {
+     "supports_steps": true,
+     "supports_guidance": false,
+     "supports_audio_refs": null,
+     "supports_image_refs": null,
+     "supports_last_frame": true,
+     "supports_video_refs": null,
+     "supports_negative_prompt": true
+    }
+   }
+  },
+  {
+   "name": "BGE M3",
+   "slug": "Bge_M3_FP16",
+   "inference_types": [
+    "txt2embedding"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_input_tokens": 8192,
+     "max_total_tokens": 245760
+    }
+   }
+  },
+  {
+   "name": "Kokoro",
+   "slug": "Kokoro",
+   "inference_types": [
+    "txt2audio"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_text": 10001,
+     "min_text": 3,
+     "max_speed": 2,
+     "min_speed": 0.5,
+     "output_formats": [
+      "mp3"
+     ],
+     "available_ratios": [
+      24000
+     ],
+     "max_ref_audio_duration": null,
+     "min_ref_audio_duration": null
+    },
+    "defaults": {
+     "lang": "en-us",
+     "speed": 1,
+     "voice": "af_alloy",
+     "format": "mp3",
+     "sample_rate": 24000
+    },
+    "features": {
+     "supports_voice_clone": false,
+     "supports_custom_voice": true,
+     "supports_voice_design": false
+    }
+   },
+   "languages": [
+    {
+     "name": "English (US)",
+     "slug": "en-us",
+     "voices": [
+      {
+       "name": "Alloy",
+       "slug": "af_alloy",
+       "gender": "male"
+      },
+      {
+       "name": "Aoede",
+       "slug": "af_aoede",
+       "gender": "female"
+      },
+      {
+       "name": "Bella",
+       "slug": "af_bella",
+       "gender": "female"
+      },
+      {
+       "name": "Heart",
+       "slug": "af_heart",
+       "gender": "female"
+      },
+      {
+       "name": "Jessica",
+       "slug": "af_jessica",
+       "gender": "female"
+      },
+      {
+       "name": "Kore",
+       "slug": "af_kore",
+       "gender": "female"
+      },
+      {
+       "name": "Nicole",
+       "slug": "af_nicole",
+       "gender": "female"
+      },
+      {
+       "name": "Nova",
+       "slug": "af_nova",
+       "gender": "female"
+      },
+      {
+       "name": "River",
+       "slug": "af_river",
+       "gender": "female"
+      },
+      {
+       "name": "Sarah",
+       "slug": "af_sarah",
+       "gender": "female"
+      },
+      {
+       "name": "Sky",
+       "slug": "af_sky",
+       "gender": "female"
+      },
+      {
+       "name": "Adam",
+       "slug": "am_adam",
+       "gender": "male"
+      },
+      {
+       "name": "Echo",
+       "slug": "am_echo",
+       "gender": "male"
+      },
+      {
+       "name": "Eric",
+       "slug": "am_eric",
+       "gender": "male"
+      },
+      {
+       "name": "Fenrir",
+       "slug": "am_fenrir",
+       "gender": "male"
+      },
+      {
+       "name": "Liam",
+       "slug": "am_liam",
+       "gender": "male"
+      },
+      {
+       "name": "Michael",
+       "slug": "am_michael",
+       "gender": "male"
+      },
+      {
+       "name": "Onyx",
+       "slug": "am_onyx",
+       "gender": "male"
+      },
+      {
+       "name": "Puck",
+       "slug": "am_puck",
+       "gender": "male"
+      },
+      {
+       "name": "Santa",
+       "slug": "am_santa",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "English (GB)",
+     "slug": "en-gb",
+     "voices": [
+      {
+       "name": "Alice",
+       "slug": "bf_alice",
+       "gender": "female"
+      },
+      {
+       "name": "Emma",
+       "slug": "bf_emma",
+       "gender": "female"
+      },
+      {
+       "name": "Isabella",
+       "slug": "bf_isabella",
+       "gender": "female"
+      },
+      {
+       "name": "Lily",
+       "slug": "bf_lily",
+       "gender": "female"
+      },
+      {
+       "name": "Daniel",
+       "slug": "bm_daniel",
+       "gender": "male"
+      },
+      {
+       "name": "Fable",
+       "slug": "bm_fable",
+       "gender": "male"
+      },
+      {
+       "name": "George",
+       "slug": "bm_george",
+       "gender": "male"
+      },
+      {
+       "name": "Lewis",
+       "slug": "bm_lewis",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Spain",
+     "slug": "es",
+     "voices": [
+      {
+       "name": "Dora",
+       "slug": "ef_dora",
+       "gender": "female"
+      },
+      {
+       "name": "Alex",
+       "slug": "em_alex",
+       "gender": "male"
+      },
+      {
+       "name": "Santa",
+       "slug": "em_santa",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "France",
+     "slug": "fr-fr",
+     "voices": [
+      {
+       "name": "Siwis",
+       "slug": "ff_siwis",
+       "gender": "female"
+      }
+     ]
+    },
+    {
+     "name": "Hindi",
+     "slug": "hi",
+     "voices": [
+      {
+       "name": "Alpha",
+       "slug": "hf_alpha",
+       "gender": "female"
+      },
+      {
+       "name": "Beta",
+       "slug": "hf_beta",
+       "gender": "female"
+      },
+      {
+       "name": "Omega",
+       "slug": "hm_omega",
+       "gender": "male"
+      },
+      {
+       "name": "Psi",
+       "slug": "hm_psi",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Italian",
+     "slug": "it",
+     "voices": [
+      {
+       "name": "Sara",
+       "slug": "if_sara",
+       "gender": "female"
+      },
+      {
+       "name": "Nicola",
+       "slug": "im_nicola",
+       "gender": "male"
+      }
+     ]
+    },
+    {
+     "name": "Portugal (BR)",
+     "slug": "pt-br",
+     "voices": [
+      {
+       "name": "Dora",
+       "slug": "pf_dora",
+       "gender": "female"
+      },
+      {
+       "name": "Alex",
+       "slug": "pm_alex",
+       "gender": "male"
+      },
+      {
+       "name": "Santa",
+       "slug": "pm_santa",
+       "gender": "male"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "FLUX.1 Schnell 12B NF4",
+   "slug": "Flux1schnell",
+   "inference_types": [
+    "txt2img"
+   ],
+   "tags": [],
+   "status": "standard_model",
+   "spec": null,
+   "info": {
+    "limits": {
+     "max_side": null,
+     "min_side": null,
+     "max_ratio": null,
+     "max_steps": 10,
+     "max_width": 2048,
+     "min_steps": 1,
+     "min_width": 256,
+     "max_height": 2048,
+     "max_pixels": null,
+     "min_height": 256,
+     "quality_options": [],
+     "resolution_step": 128,
+     "dimension_multiple": null
+    },
+    "defaults": {
+     "steps": 4,
+     "width": 768,
+     "height": 768,
+     "quality": null,
+     "negative_prompt": "Negative prompt"
+    },
+    "features": {
+     "supports_steps": true,
+     "supports_quality": null,
+     "supports_guidance": false,
+     "supports_negative_prompt": true
+    }
+   },
+   "loras": [
+    {
+     "display_name": "Astro GHX Schnell",
+     "name": "AstroGhxstyleFluxSchnellLora"
+    },
+    {
+     "display_name": "Test Token TST",
+     "name": "TestTokenFluxSchnellLora"
+    },
+    {
+     "display_name": "Hide the Pain Harold",
+     "name": "PainHaroldFluxSchnellLora"
+    },
+    {
+     "display_name": "Gideon Greylock",
+     "name": "GideonGreylockFluxLora"
+    },
+    {
+     "display_name": "Pepe FLUX Schnell",
+     "name": "PepeFluxSchnellLora"
+    },
+    {
+     "display_name": "GamerHash Schnell",
+     "name": "GamerHashFluxSchnellLora"
+    },
+    {
+     "display_name": "GamerCoin Schnell",
+     "name": "GamerCoinFluxSchnellLora"
+    }
+   ]
+  }
+ ]
+}
