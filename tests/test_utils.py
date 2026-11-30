@@ -214,6 +214,66 @@ class TestFetchAudioFromUrl:
 
 
 # =============================================================================
+# Browser recordings and other audio container types
+# =============================================================================
+
+
+class TestAudioContainerTypes:
+    """Voice notes recorded in a browser arrive as WebM or MP4, often with a codecs parameter."""
+
+    @pytest.mark.parametrize(
+        "mime, filename, upload_mime",
+        [
+            ("audio/mp4", "audio.m4a", "audio/mp4"),
+            ("audio/x-m4a", "audio.m4a", "audio/mp4"),
+            ("video/mp4", "audio.mp4", "video/mp4"),
+            ("video/webm", "audio.webm", "audio/webm"),
+            ("audio/webm", "audio.webm", "audio/webm"),
+            ("audio/ogg", "audio.ogg", "audio/ogg"),
+            ("audio/x-wav", "audio.wav", "audio/wav"),
+            ("audio/webm;codecs=opus", "audio.webm", "audio/webm"),
+            ("video/webm;codecs=vp8,opus", "audio.webm", "audio/webm"),
+            ("AUDIO/MP4", "audio.m4a", "audio/mp4"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_data_uri_types(self, mime, filename, upload_mime):
+        raw = b"fake-recording"
+        data_uri = f"data:{mime};base64,{base64.b64encode(raw).decode()}"
+        assert parse_audio_input(data_uri) == (raw, filename)
+        field, (name, file_obj, sent_mime) = await prepare_audio_upload_async(
+            data_uri, "source_file"
+        )
+        assert (field, name, sent_mime) == ("source_file", filename, upload_mime)
+        assert file_obj.read() == raw
+
+    def test_data_uri_without_base64_is_refused_not_decoded(self):
+        with pytest.raises(ValueError, match="Invalid audio data URI"):
+            parse_audio_input("data:audio/webm,UklGRg")
+
+    def test_unsupported_data_uri_type_is_refused_not_decoded(self):
+        data_uri = f"data:image/png;base64,{base64.b64encode(b'png').decode()}"
+        with pytest.raises(ValueError, match="Unsupported audio data URI type 'image/png'"):
+            parse_audio_input(data_uri)
+
+    @pytest.mark.parametrize(
+        "content_type, url, filename",
+        [
+            ("audio/mp4", "https://example.com/note", "audio.m4a"),
+            ("audio/x-m4a", "https://example.com/note", "audio.m4a"),
+            ("video/mp4", "https://example.com/note", "audio.mp4"),
+            ("application/octet-stream", "https://example.com/note.m4a", "audio.m4a"),
+            ("application/octet-stream", "https://example.com/note.mp4", "audio.mp4"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_url_types(self, content_type, url, filename):
+        with patch("deapi_mcp.utils.safe_fetch", AsyncMock(return_value=(b"data", content_type))):
+            _, name = await fetch_audio_from_url(url)
+        assert name == filename
+
+
+# =============================================================================
 # prepare_video_upload_async tests
 # =============================================================================
 

@@ -123,11 +123,46 @@ def prepare_image_upload(
     return field_name, (filename, file_obj, mime_type)
 
 
+# Audio data URI types -> file extension. Browser recordings (MediaRecorder) arrive as
+# audio/webm, audio/mp4, video/webm or video/mp4, often with a codecs parameter that may
+# itself hold a comma (";codecs=vp8,opus"), so parameters run up to ";base64,".
+AUDIO_DATA_URI_TYPES = {
+    "audio/aac": "aac",
+    "audio/mp3": "mp3",
+    "audio/mpeg": "mp3",
+    "audio/ogg": "ogg",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/webm": "webm",
+    "audio/flac": "flac",
+    "audio/x-flac": "flac",
+    "audio/mp4": "m4a",
+    "audio/x-m4a": "m4a",
+    "video/webm": "webm",
+    "video/mp4": "mp4",
+}
+
+# File extension -> MIME type sent with an audio upload.
+AUDIO_UPLOAD_MIME = {
+    "mp3": "audio/mpeg",
+    "wav": "audio/wav",
+    "flac": "audio/flac",
+    "ogg": "audio/ogg",
+    "aac": "audio/aac",
+    "webm": "audio/webm",
+    "m4a": "audio/mp4",
+    "mp4": "video/mp4",
+}
+
+_AUDIO_DATA_URI = re.compile(r"^data:([\w.+-]+/[\w.+-]+)((?:;[^;]*?)*?);base64,(.+)$", re.S | re.I)
+
+
 def parse_audio_input(audio_input: str) -> Tuple[bytes, str]:
     """Parse audio input and return file data with filename.
 
     Accepts:
-    - Data URI: data:audio/mp3;base64,SUQzBAA...
+    - Data URI: data:audio/mp3;base64,SUQzBAA... (any type in AUDIO_DATA_URI_TYPES,
+      with or without parameters such as ;codecs=opus)
     - Base64 string: SUQzBAA...
 
     Args:
@@ -140,19 +175,17 @@ def parse_audio_input(audio_input: str) -> Tuple[bytes, str]:
         ValueError: If input format is invalid
     """
     # Check if it's a data URI
-    data_uri_pattern = r"^data:audio/(aac|mp3|mpeg|ogg|wav|webm|flac|x-flac);base64,(.+)$"
-    match = re.match(data_uri_pattern, audio_input, re.IGNORECASE)
+    match = _AUDIO_DATA_URI.match(audio_input)
 
     if match:
-        mime_subtype = match.group(1).lower()
-        base64_data = match.group(2)
-
-        # Normalize mime subtypes
-        ext_mapping = {
-            "mpeg": "mp3",
-            "x-flac": "flac",
-        }
-        ext = ext_mapping.get(mime_subtype, mime_subtype)
+        mime_type = match.group(1).lower()
+        base64_data = match.group(3)
+        ext = AUDIO_DATA_URI_TYPES.get(mime_type)
+        if ext is None:
+            raise InputError(
+                f"Unsupported audio data URI type '{mime_type}'. Supported: "
+                f"{', '.join(AUDIO_DATA_URI_TYPES)}"
+            )
 
         try:
             audio_bytes = base64.b64decode(base64_data)
@@ -160,6 +193,13 @@ def parse_audio_input(audio_input: str) -> Tuple[bytes, str]:
             return audio_bytes, filename
         except Exception as e:
             raise InputError(f"Failed to decode base64 audio data: {str(e)}")
+
+    if audio_input[:5].lower() == "data:":
+        # Decoding it as bare base64 would upload garbage.
+        raise InputError(
+            "Invalid audio data URI. Expected data:<type>;base64,<data> with a type from: "
+            f"{', '.join(AUDIO_DATA_URI_TYPES)}"
+        )
 
     # Check if it's a URL (handled separately by fetch_audio_from_url)
     if audio_input.startswith(("http://", "https://")):
@@ -296,15 +336,7 @@ def prepare_audio_upload(
     audio_bytes, filename = parse_audio_input(audio_input)
 
     ext = filename.split(".")[-1].lower()
-    mime_mapping = {
-        "mp3": "audio/mpeg",
-        "wav": "audio/wav",
-        "flac": "audio/flac",
-        "ogg": "audio/ogg",
-        "aac": "audio/aac",
-        "webm": "audio/webm",
-    }
-    mime_type = mime_mapping.get(ext, "audio/mpeg")
+    mime_type = AUDIO_UPLOAD_MIME.get(ext, "audio/mpeg")
 
     file_obj = io.BytesIO(audio_bytes)
 
@@ -615,11 +647,15 @@ async def fetch_audio_from_url(url: str, timeout: float = 30.0) -> Tuple[bytes, 
         ext = "aac"
     elif "webm" in content_type:
         ext = "webm"
+    elif "audio/mp4" in content_type or "m4a" in content_type:
+        ext = "m4a"
+    elif "video/mp4" in content_type:
+        ext = "mp4"
     elif "mpeg" in content_type or "mp3" in content_type:
         ext = "mp3"
     else:
         url_lower = url.lower()
-        for audio_ext in ["mp3", "wav", "flac", "ogg", "aac", "webm"]:
+        for audio_ext in ["mp3", "wav", "flac", "ogg", "aac", "webm", "m4a", "mp4"]:
             if f".{audio_ext}" in url_lower:
                 ext = audio_ext
                 break
@@ -645,15 +681,7 @@ async def prepare_audio_upload_async(
         audio_bytes, filename = parse_audio_input(audio_input)
 
     ext = filename.split(".")[-1].lower()
-    mime_mapping = {
-        "mp3": "audio/mpeg",
-        "wav": "audio/wav",
-        "flac": "audio/flac",
-        "ogg": "audio/ogg",
-        "aac": "audio/aac",
-        "webm": "audio/webm",
-    }
-    mime_type = mime_mapping.get(ext, "audio/mpeg")
+    mime_type = AUDIO_UPLOAD_MIME.get(ext, "audio/mpeg")
 
     file_obj = io.BytesIO(audio_bytes)
 

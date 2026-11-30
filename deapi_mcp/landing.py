@@ -38,6 +38,7 @@ CATEGORIES = (
     ("image", "Image"),
     ("video", "Video"),
     ("audio", "Audio and speech"),
+    ("web", "Web search"),
     ("embedding", "Embeddings"),
     ("prompt", "Prompts"),
     ("utility", "Account and jobs"),

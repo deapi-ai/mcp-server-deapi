@@ -3,6 +3,36 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## 0.9.0
+
+### Added
+- `audio_transcription_sync` and `audio_transcription_sync_price`: fast transcription for short
+  audio clips (`POST /api/v2/audio/transcriptions/sync`; currently up to 60 s, see the
+  [deAPI docs](https://docs.deapi.ai)). For voice notes, commands, short clips; for anything
+  longer use the regular transcription, `audio_transcription`. The transcript, the detected
+  language, the billed duration and the price come back in the response, with segment or word
+  timestamps on request; there is no job to poll. The limits are the API's and are not checked
+  or quoted by the tools: a refusal of the audio comes back with the API's own message, which
+  states the current limit, and a pointer to `audio_transcription`. Synchronous transcription is in limited
+  availability; accounts without access get a 404 or a 422 on `model`, which the tools report
+  as not available for the account.
+- `web_search`, `web_search_price`, `web_contents` and `web_contents_price`: search the live web
+  (`POST /api/v2/web/search`) and read known pages (`POST /api/v2/web/contents`), with each
+  page's text, the passages relevant to a question or a summary in the same call. Both are
+  synchronous, and their price endpoints are free. A page that cannot be read comes back with
+  its `status` and, when the API gives one, a `reason` such as `fetch_failed`; such pages are
+  also listed under `not_read` and are not charged. Web search is in limited availability;
+  accounts without access get a 404, which the tools report as not available for the account.
+  Limits and prices are the API's: the tools neither check nor quote them.
+- The tool count is 54 (README, `server.json`).
+
+### Fixed
+- Audio given as a data URI of type `audio/mp4`, `audio/x-m4a`, `audio/x-wav`, `video/webm` or
+  `video/mp4`, or with a parameter such as `;codecs=opus` (browser voice notes), is uploaded as
+  that file. Before, it was decoded as bare base64 and uploaded as garbage. A data URI of any
+  other type is refused with the list of supported types. Audio URLs served as MP4/M4A keep
+  their type too. This applies to every tool that takes audio.
+
 ## 0.8.2
 
 ### Changed

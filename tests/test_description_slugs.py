@@ -22,12 +22,15 @@ from pathlib import Path
 
 import pytest
 
-from deapi_mcp.tools import audio, embedding, image, prompt, utility, video
+from deapi_mcp.tools import audio, embedding, image, prompt, utility, video, web
 
 SNAPSHOT = Path(__file__).parent / "fixtures" / "catalogue_slugs.json"
-TOOL_MODULES = (audio, embedding, image, prompt, utility, video)
+TOOL_MODULES = (audio, embedding, image, prompt, utility, video, web)
 # Slugs are quoted in the descriptions: (e.g., 'Flux1schnell', 'ZImageTurbo_INT8')
 QUOTED = re.compile(r"'([A-Za-z0-9][A-Za-z0-9_.\-]*)'")
+# Defaults of endpoints in limited availability (synchronous transcription): the model
+# list does not show them, so no snapshot can vouch for them.
+NOT_IN_EVERY_CATALOGUE = {"FluidSpeechPro"}
 
 
 def _field_description(annotation) -> str:
@@ -52,7 +55,7 @@ def slugs_named_by_tools() -> dict:
                 continue
             for slug in QUOTED.findall(_field_description(param.annotation)):
                 found[slug] = f"{name}.model (example)"
-            if isinstance(param.default, str):
+            if isinstance(param.default, str) and param.default not in NOT_IN_EVERY_CATALOGUE:
                 found[param.default] = f"{name}.model (default)"
     return found
 

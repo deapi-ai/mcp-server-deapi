@@ -33,6 +33,8 @@ from .tools.account import create_api_key
 from .tools.audio import (
     audio_transcription,
     audio_transcription_price,
+    audio_transcription_sync,
+    audio_transcription_sync_price,
     audio_url_transcription,
     audio_url_transcription_price,
     text_to_audio,
@@ -71,6 +73,7 @@ from .tools.video import (
     video_upscale,
     video_upscale_price,
 )
+from .tools.web import web_contents, web_contents_price, web_search, web_search_price
 from .webhooks import JobRegistry, get_job_registry, set_job_registry
 
 # Initialize FastMCP server WITHOUT auth (will be added later)
@@ -104,6 +107,8 @@ def register_core_tools(server: FastMCP) -> None:
     server.tool()(video_url_transcription)
     server.tool()(video_file_transcription_price)
     server.tool()(video_url_transcription_price)
+    server.tool()(audio_transcription_sync)
+    server.tool()(audio_transcription_sync_price)
     # Image
     server.tool()(text_to_image)
     server.tool()(image_to_image)
@@ -126,6 +131,11 @@ def register_core_tools(server: FastMCP) -> None:
     server.tool()(video_description_price)
     server.tool()(video_upscale)
     server.tool()(video_upscale_price)
+    # Web search and page contents
+    server.tool()(web_search)
+    server.tool()(web_search_price)
+    server.tool()(web_contents)
+    server.tool()(web_contents_price)
     # Embedding
     server.tool()(text_to_embedding)
     server.tool()(text_to_embedding_price)

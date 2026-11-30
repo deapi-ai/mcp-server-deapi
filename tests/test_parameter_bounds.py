@@ -18,9 +18,9 @@ limits it to 0-20 on every model, so its ceiling is a fact.
 import inspect
 import typing
 
-from deapi_mcp.tools import audio, embedding, image, prompt, utility, video
+from deapi_mcp.tools import audio, embedding, image, prompt, utility, video, web
 
-TOOL_MODULES = (audio, embedding, image, prompt, utility, video)
+TOOL_MODULES = (audio, embedding, image, prompt, utility, video, web)
 
 # Parameters whose limits come from the model card: they may carry a floor,
 # never a ceiling.
