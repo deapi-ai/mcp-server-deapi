@@ -25,10 +25,8 @@ from pydantic import Field
 from ..config import settings
 from ..deapi_client import KEYS_DASHBOARD_URL, DeapiAPIError, get_client
 
-# TODO(sdk): client.account and client.keys parse the answers into typed models that
-# coerce values (amounts to float, ids to int, a null ip_whitelist to []) and rename
-# `from`; these tools return the API's own fields as sent, so they read the raw answer
-# through client.request() until the typed models can hand it back unchanged.
+# These tools return the API's account and key fields exactly as sent, so they read them
+# through client.request(), not the SDK's typed models (which normalise some values).
 
 USAGE_DASHBOARD_URL = "https://app.deapi.ai"
 

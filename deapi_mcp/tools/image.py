@@ -5,7 +5,6 @@ from typing import Annotated, Any, Optional
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
-from ..middleware import ensure_model_cache
 from ..polling_manager import PollingManager
 from ..utils import (
     MAX_MEDIA_INPUTS,
@@ -14,7 +13,6 @@ from ..utils import (
     prepare_image_upload_async,
     sdk_file,
 )
-from ._price_helpers import resolve_from_card
 from ._responses import build_job_response, build_price_response, input_error_response
 
 
@@ -518,18 +516,16 @@ async def image_to_image_price(
                 )
 
             # Output size is optional here and the API prices the input image, so
-            # width/height go only when given; a guessed size is below some models'
-            # minimum. Steps and guidance come from the card.
-            await ensure_model_cache(model=model)
-            card = resolve_from_card(model, {"steps": steps, "guidance": guidance_scale})
+            # width/height go only when given. Unset steps the SDK fills from the card,
+            # as for the edit itself.
             sources = await _edit_sources(image, images)
             price = await client.quote(
                 lambda: client.sdk.images.transform_price(
                     prompt=prompt,
                     model=model,
-                    steps=card.get("steps"),
+                    steps=steps,
                     seed=seed if seed is not None else -1,
-                    guidance=card.get("guidance"),
+                    guidance=guidance_scale,
                     width=width,
                     height=height,
                     negative_prompt=negative_prompt or None,

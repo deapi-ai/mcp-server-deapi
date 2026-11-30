@@ -498,7 +498,7 @@ class TestTextToMusic:
         with (
             fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
-            patch("deapi_mcp.tools.audio.ensure_model_cache", new=AsyncMock()),
+            patch("deapi_mcp.tools.audio.ensure_model_cache", new=AsyncMock(), create=True),
             patch("deapi_mcp.tools.audio.get_model_defaults", return_value=defaults),
             patch("deapi_mcp.tools.audio.get_model_limits", return_value=limits),
         ):

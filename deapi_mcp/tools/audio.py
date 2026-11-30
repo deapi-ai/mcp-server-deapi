@@ -64,23 +64,6 @@ def _pinned_limit(model_slug: str, key: str) -> Any:
     return _to_number(lo) if lo is not None and str(lo) == str(hi) else None
 
 
-def _voice_outside_custom_mode(
-    model_slug: str, mode: Optional[str], voice: Optional[str]
-) -> Optional[str]:
-    """The voice to send when the caller gave none, outside the custom-voice mode.
-
-    In custom-voice mode the SDK picks the card's voice of the requested language. A
-    voice-clone or voice-design model has no voice list, but its card still names a
-    default voice, which this server has always sent with such a request.
-    """
-    # TODO(sdk): audio.synthesize() sends no voice outside custom_voice mode; the card's
-    # default is kept here until it is confirmed the API never needs it there.
-    if voice is not None or mode in (None, "custom_voice"):
-        return voice
-    default = get_model_defaults(model_slug).get("voice")
-    return default if isinstance(default, str) and default else None
-
-
 def _music_format_default(model_slug: str) -> str:
     """Output format for a music model when the caller leaves it unset.
 
@@ -477,7 +460,7 @@ async def text_to_audio(
                     text=text,
                     model=model,
                     mode=resolved_mode,
-                    voice=_voice_outside_custom_mode(model, resolved_mode, voice),
+                    voice=voice,
                     lang=lang,
                     speed=speed,
                     format=audio_format,
@@ -575,7 +558,7 @@ async def text_to_audio_price(
                     text=text,
                     count_text=count_text,
                     mode=resolved_mode,
-                    voice=_voice_outside_custom_mode(model, resolved_mode, voice),
+                    voice=voice,
                     lang=lang,
                     speed=speed,
                     format=audio_format,

@@ -3,9 +3,9 @@
 Every tool call builds an ``AsyncDeapiClient`` (from the deAPI SDK) for the key on the
 request, over one connection pool and one model catalogue cache shared by the whole
 process. Tools call the SDK's typed methods; an SDK error comes back as a
-:class:`DeapiAPIError` worded for the agent (``deapi_mcp/api_errors.py``). Only an
-endpoint the SDK has no method for yet goes through ``request()``, the SDK's raw path,
-and each such call is marked ``TODO(sdk)``.
+:class:`DeapiAPIError` worded for the agent (``deapi_mcp/api_errors.py``). ``request()``, the
+SDK's raw path, is for an endpoint the SDK has no method for yet (marked ``TODO(sdk)`` at
+the call) and for the account tools, which return the API's answer unchanged.
 """
 
 import http.cookiejar
@@ -137,8 +137,8 @@ class DeapiClient:
     ``sdk`` is the deAPI SDK's ``AsyncDeapiClient`` for the caller's key, built on entry
     over the process-wide connection pool and model cache. Tools call its typed methods
     inside :meth:`call` (or through :meth:`submit` and :meth:`quote`), which turn an SDK
-    error into a :class:`DeapiAPIError`. :meth:`request` is the raw path, for what the
-    SDK has no typed method for (each caller marked ``TODO(sdk)``).
+    error into a :class:`DeapiAPIError`. :meth:`request` is the raw path (see the module
+    docstring).
     """
 
     def __init__(self, api_token: str):
@@ -281,9 +281,9 @@ class DeapiClient:
     ) -> Dict[str, Any]:
         """Send one request through the SDK's raw path, ``request()``.
 
-        Only for an endpoint, option or answer the SDK has no typed method for yet:
-        every caller is marked ``TODO(sdk)`` with what is missing. Auth, retries and
-        errors are the SDK's, as for its typed methods.
+        For an endpoint, option or answer the SDK has no typed method for yet (the caller
+        is marked ``TODO(sdk)`` with what is missing), or an answer a tool passes on
+        unchanged. Auth, retries and errors are the SDK's, as for its typed methods.
         """
         if model is None:
             payload = json_data if json_data is not None else data
@@ -307,10 +307,11 @@ class DeapiClient:
         Returns:
             JobStatusResponse with current status and result
         """
-        # TODO(sdk): jobs.status() parses into JobResult, which knows fewer statuses than
-        # the poller reports (JobStatusResponse); the poller reads the raw answer.
         # Quoted whole: an id is one path segment, never "../" or a query.
-        return JobStatusResponse(**await self.request("GET", f"jobs/{quote(job_id, safe='')}"))
+        async with self.call(write=False):
+            status = await self.sdk.jobs.status(quote(job_id, safe=""))
+        # The poller reads the fields the API sent, in this server's own status model.
+        return JobStatusResponse(data=status.model_dump(mode="json", exclude_unset=True))
 
     async def get_models(self) -> ModelsResponse:
         """Every model of the account, from the shared catalogue cache.

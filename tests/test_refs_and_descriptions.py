@@ -114,7 +114,7 @@ def patched_video(result=None):
     with (
         fake_deapi("tok-video") as api,
         patch("deapi_mcp.tools.video.PollingManager", return_value=polling),
-        patch("deapi_mcp.tools.video.ensure_model_cache", new=AsyncMock()),
+        patch("deapi_mcp.tools.video.ensure_model_cache", new=AsyncMock(), create=True),
     ):
         yield api
 

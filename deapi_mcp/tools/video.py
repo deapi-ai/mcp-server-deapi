@@ -5,7 +5,6 @@ from typing import Annotated, Any, List, Literal, Optional
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
-from ..middleware import ensure_model_cache
 from ..polling_manager import PollingManager
 from ..utils import (
     MAX_MEDIA_INPUTS,
@@ -14,9 +13,6 @@ from ..utils import (
     prepare_image_upload_async,
     prepare_video_upload_async,
     sdk_file,
-)
-from ._price_helpers import (
-    resolve_from_card,
 )
 from ._responses import build_job_response, build_price_response, input_error_response
 
@@ -459,26 +455,15 @@ async def text_to_video_price(
     try:
         client = get_client()
         async with client:
-            await ensure_model_cache(model=model)
-            request_data = {
-                "model": model,
-                **resolve_from_card(
-                    model,
-                    {
-                        "width": width,
-                        "height": height,
-                        "frames": frames,
-                        "steps": steps,
-                        "fps": fps,
-                    },
+            # Unset width, height, frames, fps and steps come from the model card (the
+            # SDK fills them as for the job).
+            price = await client.quote(
+                lambda: client.sdk.video.generate_price(
+                    model=model, width=width, height=height, frames=frames, fps=fps, steps=steps
                 ),
-            }
-            # TODO(sdk): video.generate_price() requires a prompt, which the quote does not
-            # take (this tool has none to send); quote through the raw path until it is optional.
-            price_response = await client.request(
-                "POST", "videos/generations/price", json_data=request_data
+                model=model,
             )
-            return build_price_response(price_response.get("data") or {})
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}

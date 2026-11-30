@@ -6,7 +6,6 @@ from deapi_mcp.tools._price_helpers import (
     _to_number,
     get_model_defaults,
     get_model_features,
-    resolve_from_card,
 )
 
 
@@ -93,37 +92,3 @@ class TestGetModelFeatures:
 
     def test_returns_empty_for_unknown_model(self):
         assert get_model_features("Unknown") == {}
-
-
-class TestResolveFromCard:
-    """Generation payloads: user value, else the card's default, else nothing."""
-
-    def setup_method(self):
-        _reset_cache()
-        remember_models(
-            [
-                _make_model(
-                    "Flux1schnell",
-                    info={"defaults": {"steps": "4", "width": 768, "height": 768}},
-                )
-            ]
-        )
-
-    def teardown_method(self):
-        _reset_cache()
-
-    def test_user_value_wins(self):
-        assert resolve_from_card("Flux1schnell", {"steps": 8})["steps"] == 8
-
-    def test_card_fills_unset(self):
-        result = resolve_from_card("Flux1schnell", {"steps": None, "width": None})
-        assert result == {"steps": 4, "width": 768}
-        assert isinstance(result["steps"], int), "card defaults arrive as strings"
-
-    def test_key_without_user_or_card_value_is_omitted(self):
-        """Nothing is invented: the API says what the model needs, not this client."""
-        result = resolve_from_card("Flux1schnell", {"steps": None, "guidance": None, "fps": None})
-        assert result == {"steps": 4}
-
-    def test_unknown_model_sends_only_what_the_user_gave(self):
-        assert resolve_from_card("NoSuchModel", {"steps": None, "width": 512}) == {"width": 512}

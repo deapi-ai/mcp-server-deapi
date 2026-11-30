@@ -767,17 +767,12 @@ def check_upload_budget(files: Sequence[Tuple[str, Tuple[str, Any, str]]]) -> No
         )
 
 
-def sdk_file(upload: Tuple[str, Tuple[str, Any, str]]) -> io.BytesIO:
-    """A prepared upload as the deAPI SDK takes a file: a binary file object with a name.
+def sdk_file(upload: Tuple[str, Tuple[str, Any, str]]) -> Tuple[str, bytes, str]:
+    """A prepared upload as the deAPI SDK takes a file: ``(filename, content, content_type)``.
 
-    ``upload`` is what the ``prepare_*_upload*`` helpers return. The SDK reads the content
-    and the file name from the object, and takes the content type from the name's
-    extension, which these helpers always set to match the content.
+    ``upload`` is what the ``prepare_*_upload*`` helpers return; the content type they
+    detected is passed on as it is.
     """
-    # TODO(sdk): FileInput takes no (filename, content, content_type) tuple, so the content
-    # type cannot be passed as detected; the name carries it.
-    filename, body, _mime = upload[1]
+    filename, body, mime = upload[1]
     data = body.getvalue() if isinstance(body, io.BytesIO) else bytes(body)
-    named = io.BytesIO(data)
-    named.name = filename
-    return named
+    return filename, data, mime

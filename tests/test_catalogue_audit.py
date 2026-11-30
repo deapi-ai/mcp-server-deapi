@@ -91,7 +91,9 @@ def tool_env(module, *cards, result=None):
         with (
             patch(f"deapi_mcp.tools.{module}.get_client", return_value=client),
             patch(f"deapi_mcp.tools.{module}.PollingManager", return_value=polling),
-            patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock()) as ensure,
+            patch(
+                f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock(), create=True
+            ) as ensure,
         ):
             client.ensure = ensure
             yield client
@@ -109,7 +111,9 @@ def api_env(module, *cards):
     try:
         with (
             fake_deapi("tok-audit", catalogue=raw) as api,
-            patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock()) as ensure,
+            patch(
+                f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock(), create=True
+            ) as ensure,
         ):
             api.ensure = ensure
             yield api

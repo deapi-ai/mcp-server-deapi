@@ -4090,8 +4090,7 @@
      "ref_text": "reference words",
      "sample_rate": "24000",
      "speed": "1",
-     "text": "Hello there",
-     "voice": "default"
+     "text": "Hello there"
     },
     "path": "audio/speech"
    },

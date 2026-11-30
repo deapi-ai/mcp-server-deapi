@@ -3,7 +3,7 @@
 The cards of the current call come from ``ensure_model_cache`` (the SDK's shared
 catalogue cache). The SDK's typed methods fill unset card-driven parameters
 themselves; these helpers cover what the tools decide on top of that (music's
-pinned steps and guidance, a text-to-video quote's size). No
+pinned steps and guidance, a TTS model's mode). No
 single number suits every model: a ``steps`` of 20 is over the limit on
 Flux1schnell (max 10) and Flux_2_Klein (fixed at 4), and the video models each
 fix ``fps`` at a different value.
@@ -46,25 +46,6 @@ def feature_enabled(model_slug: str, feature: str) -> bool:
     """
     value = get_model_features(model_slug).get(feature)
     return value is not None and str(value).lower() in ("1", "true")
-
-
-def resolve_from_card(model_slug: str, user_params: Dict[str, Any]) -> Dict[str, Any]:
-    """Fill each unset parameter from the model card's defaults.
-
-    A user value always wins. A key the caller left unset and the card does
-    not default is omitted, so the API — which knows whether that model needs
-    it — can say so, rather than this client inventing a number that might be
-    out of range. Unlike ``resolve_generation_params`` nothing is guessed:
-    this is for the payload that actually runs the job.
-    """
-    defaults = get_model_defaults(model_slug)
-    resolved: Dict[str, Any] = {}
-    for key, value in user_params.items():
-        if value is None:
-            value = _to_number(defaults.get(key))
-        if value is not None:
-            resolved[key] = value
-    return resolved
 
 
 def _to_number(value: Any) -> Any:

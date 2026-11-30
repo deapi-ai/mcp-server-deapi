@@ -223,7 +223,7 @@ async def test_a_price_on_a_retired_model_without_replacement(api):
 
     with (
         patch("deapi_mcp.tools.audio.get_client", side_effect=lambda: DeapiClient("tok")),
-        patch("deapi_mcp.tools.audio.ensure_model_cache", AsyncMock()),
+        patch("deapi_mcp.tools.audio.ensure_model_cache", new=AsyncMock(), create=True),
     ):
         result = await text_to_music_price(model="OldModel", duration=30, inference_steps=8)
 

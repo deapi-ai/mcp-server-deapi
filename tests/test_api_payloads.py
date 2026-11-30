@@ -861,7 +861,7 @@ def patched_with_card(module, card):
     with (
         patch(f"deapi_mcp.tools.{module}.get_client", return_value=client),
         patch(f"deapi_mcp.tools.{module}.PollingManager", return_value=polling),
-        patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock()),
+        patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock(), create=True),
     ):
         yield client
 
@@ -876,7 +876,7 @@ def card_api(module, *cards):
     raw = [c.model_dump(exclude_none=True) for c in cards]
     with (
         fake_deapi("tok-payloads", catalogue=raw) as api,
-        patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock()),
+        patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock(), create=True),
     ):
         yield api
 
