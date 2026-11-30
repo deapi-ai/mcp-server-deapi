@@ -3,7 +3,7 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
-## Unreleased
+## 0.9.0
 
 ### Added
 - `audio_transcription_sync` and `audio_transcription_sync_price`: fast transcription for short
