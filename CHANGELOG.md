@@ -30,6 +30,10 @@ Tool names, parameters, annotations and result shapes are unchanged, except wher
   numbered parts (`ref_images[0]`, ...), in the same order.
 - `guidance` is sent on a generation only when the caller sets it (no current model takes it;
   the card's default applies).
+- Speech: outside `custom_voice` mode no voice is sent unless the caller gives one (the API
+  needs a voice only there: a clone takes `ref_audio`, a design takes `instruct`); the job and
+  its quote now send the same fields.
+- Uploads are passed with the content type this server detected.
 - `video_upscale` and its quote: an unset `scale` is the card's default factor, else the
   smallest of the range. A `scale` given for a fixed-factor model is no longer refused here; the
   API's 422 says why.

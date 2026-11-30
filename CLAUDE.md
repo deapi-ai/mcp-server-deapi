@@ -71,7 +71,7 @@ Tools are organized by category:
 - `utility.py` - Balance, models, job status (3 tools)
 - `account.py` - Account, usage, payments and API keys (9 tools). The three that create, change and delete keys act only with `DEAPI_KEY_MANAGEMENT_TOOLS=true` (then annotated destructive); off, they return the dashboard link and change nothing
 - `prompt.py` - Prompt enhancement tools (2 tools, registered in `server_remote.py`)
-- `_price_helpers.py` - Reads the model card for what the tools decide on top of the SDK's card defaults (music's pinned steps/guidance, an upscale model's fixed factor, a text-to-video quote's size)
+- `_price_helpers.py` - Reads the model card for what the tools decide on top of the SDK's card defaults (music's pinned steps/guidance and format, a TTS model's mode)
 
 ### Key Patterns
 
@@ -85,7 +85,7 @@ Tools are organized by category:
 - **Webhooks**: two independent features. Callers may pass `webhook_url`/`webhook_secret` to any generation tool (validated once in `DeapiClient.submit_job`); the API notifies *their* systems. Separately, with `DEAPI_WEBHOOKS_INTERNAL` the server registers itself and the poller waits on the callback instead of sleeping, polling only every `webhook_fallback_poll_interval` as a safety net. The API takes one webhook per job, so a caller's URL wins and that job polls normally. The callback is a wake-up signal only — the tool always makes one final `get_job_status()`, because the webhook payload carries `result_url` but not inline `result`
 - **Card-driven defaults**: `steps`, `fps`, `frames`, `width`, `height` (and TTS voice/lang/format, music format/steps/guidance, an upscale's scale) have no fixed defaults in the tools — the API requires them and validates them against the model card, and no single number suits every model (Flux1schnell caps `steps` at 10, Ltxv fixes `fps` at 30, Ltx2 at 24). The tools leave them unset and the SDK's typed methods fill them from the card, for a job and its quote alike; nothing is guessed when the card is silent. `guidance` is sent only when the caller sets it. An image edit gets no width/height unless given (it keeps the source size)
 - **Form booleans**: a multipart field is a string, and the API's form validation accepts only `"1"`/`"0"` for a boolean field — the SDK's typed methods render them; a hand-built form uses the SDK's `form_bool()`
-- **Uploads**: the `prepare_*_upload*` helpers in `deapi_mcp/utils.py` fetch (SSRF-safe) or decode an input; `sdk_file()` hands the result to an SDK method as a named file object
+- **Uploads**: the `prepare_*_upload*` helpers in `deapi_mcp/utils.py` fetch (SSRF-safe) or decode an input; `sdk_file()` hands the result to an SDK method as `(filename, content, content_type)`
 
 ## New endpoints: SDK first
 
@@ -102,7 +102,8 @@ shape for the agent, the sign-in screens, tool descriptions and annotations.
   refused. Only trivial lower bounds, or a value the card pins (`min == max`).
 - An endpoint, option or answer the SDK does not have yet goes through
   `client.request()` (the SDK's public raw path), with a `# TODO(sdk): <what is missing>`
-  comment at the call. Remove it when the SDK method exists.
+  comment at the call. Remove it when the SDK method exists. (The account and key tools
+  also use it, on purpose: they return the API's fields unchanged.)
 
 ## Adding New Tools
 
