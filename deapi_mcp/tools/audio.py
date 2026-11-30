@@ -30,11 +30,11 @@ TimestampLevel = Literal["segment", "word", "char"]
 _TS_LEVEL_HELP = (
     "Timestamp granularity: 'segment', 'word' or 'char'; implies include_ts. Only the levels "
     "a model lists under 'ts_level' in the model list are accepted; others are rejected. "
-    "Finer than segment costs 1.5x on models that price it"
+    "Finer than segment costs more on models that price it (see the model list)"
 )
 _DIARIZE_HELP = (
     "Label who is speaking; implies include_ts. Only on models marked 'diarize' in the model "
-    "list; other models reject it. Costs 1.5x, not stacked with a finer ts_level"
+    "list; other models reject it. Costs more, not stacked with a finer ts_level"
 )
 
 # The default transcription model: it honours `lang`, returns segments and supports
@@ -86,7 +86,7 @@ def _pinned_limit(model_slug: str, key: str) -> Any:
     """The value a model fixes a knob at (`min_<key>` == `max_<key>`), else None.
 
     The music cards publish no defaults for steps or guidance, only a range
-    that every current model pins to one value (steps 8, guidance 1).
+    that most current models pin to one value.
     """
     limits = get_model_limits(model_slug)
     lo, hi = limits.get(f"min_{key}"), limits.get(f"max_{key}")
@@ -170,10 +170,7 @@ async def audio_transcription(
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
     lang: Annotated[
         Optional[str],
-        Field(
-            max_length=16,
-            description=_LANG_HELP,
-        ),
+        Field(description=_LANG_HELP),
     ] = None,
     return_result_in_response: Annotated[
         bool,
@@ -190,7 +187,7 @@ async def audio_transcription(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -251,7 +248,7 @@ async def audio_transcription_price(
     model: Annotated[str, Field(description=_MODEL_HELP)] = DEFAULT_TRANSCRIPTION_MODEL,
     ts_level: Annotated[Optional[TimestampLevel], Field(description=_TS_LEVEL_HELP)] = None,
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
-    lang: Annotated[Optional[str], Field(max_length=16, description=_LANG_HELP)] = None,
+    lang: Annotated[Optional[str], Field(description=_LANG_HELP)] = None,
 ) -> dict[str, Any]:
     """Calculate price for audio transcription.
 
@@ -473,8 +470,8 @@ async def text_to_audio(
     speed: Annotated[
         Optional[float],
         Field(
-            ge=0.5,
-            description="Speech speed. Per model (see 'speed' in the model list; most fix it at 1). Defaults to the model's own",
+            gt=0,
+            description="Speech speed. Per model (see 'speed' in the model list; many models fix it). Defaults to the model's own",
         ),
     ] = None,
     audio_format: Annotated[
@@ -514,7 +511,7 @@ async def text_to_audio(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -620,8 +617,8 @@ async def text_to_audio_price(
     speed: Annotated[
         Optional[float],
         Field(
-            ge=0.5,
-            description="Speech speed. Per model (see 'speed' in the model list; most fix it at 1). Defaults to the model's own",
+            gt=0,
+            description="Speech speed. Per model (see 'speed' in the model list; many models fix it). Defaults to the model's own",
         ),
     ] = None,
     audio_format: Annotated[
@@ -711,10 +708,7 @@ async def video_file_transcription(
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
     lang: Annotated[
         Optional[str],
-        Field(
-            max_length=16,
-            description=_LANG_HELP,
-        ),
+        Field(description=_LANG_HELP),
     ] = None,
     return_result_in_response: Annotated[
         bool,
@@ -731,7 +725,7 @@ async def video_file_transcription(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -792,7 +786,7 @@ async def video_file_transcription_price(
     model: Annotated[str, Field(description=_MODEL_HELP)] = DEFAULT_TRANSCRIPTION_MODEL,
     ts_level: Annotated[Optional[TimestampLevel], Field(description=_TS_LEVEL_HELP)] = None,
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
-    lang: Annotated[Optional[str], Field(max_length=16, description=_LANG_HELP)] = None,
+    lang: Annotated[Optional[str], Field(description=_LANG_HELP)] = None,
 ) -> dict[str, Any]:
     """Calculate price for video file transcription.
 
@@ -839,10 +833,7 @@ async def video_url_transcription(
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
     lang: Annotated[
         Optional[str],
-        Field(
-            max_length=16,
-            description=_LANG_HELP,
-        ),
+        Field(description=_LANG_HELP),
     ] = None,
     include_metadata: Annotated[
         Optional[bool],
@@ -865,7 +856,7 @@ async def video_url_transcription(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -931,7 +922,7 @@ async def video_url_transcription_price(
     model: Annotated[str, Field(description=_MODEL_HELP)] = DEFAULT_TRANSCRIPTION_MODEL,
     ts_level: Annotated[Optional[TimestampLevel], Field(description=_TS_LEVEL_HELP)] = None,
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
-    lang: Annotated[Optional[str], Field(max_length=16, description=_LANG_HELP)] = None,
+    lang: Annotated[Optional[str], Field(description=_LANG_HELP)] = None,
     include_metadata: Annotated[
         Optional[bool],
         Field(
@@ -941,7 +932,7 @@ async def video_url_transcription_price(
     platform: Annotated[
         Optional[str],
         Field(
-            description="Source platform: 'youtube', 'twitter', 'twitch', 'kick' or 'tiktok'. Changes the price substantially — tiktok can be ~9x youtube. Only valid together with duration_seconds"
+            description="Source platform: 'youtube', 'twitter', 'twitch', 'kick' or 'tiktok'. Changes the price substantially (tiktok costs far more than youtube). Only valid together with duration_seconds"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -1009,14 +1000,11 @@ async def text_to_music(
             description="Music generation model name that supports txt2music (e.g., 'AceStep_1_5_XL_Turbo_INT8')"
         ),
     ],
-    lyrics: Annotated[
-        str, Field(description="Song lyrics (max 10000 chars). Use '[Instrumental]' for no vocals")
-    ],
+    lyrics: Annotated[str, Field(description="Song lyrics. Use '[Instrumental]' for no vocals")],
     duration: Annotated[
         float,
         Field(
-            ge=10,
-            le=600,
+            gt=0,
             description="Audio duration in seconds. Bounds per model ('duration' in the model list)",
         ),
     ],
@@ -1024,7 +1012,6 @@ async def text_to_music(
         Optional[int],
         Field(
             ge=1,
-            le=100,
             description="Number of inference steps. Leave unset when the model fixes it (see 'steps' in the model list)",
         ),
     ] = None,
@@ -1032,7 +1019,6 @@ async def text_to_music(
         Optional[float],
         Field(
             ge=0.0,
-            le=20.0,
             description="Guidance scale. Leave unset when the model fixes it (see 'guidance' in the model list)",
         ),
     ] = None,
@@ -1046,8 +1032,7 @@ async def text_to_music(
     bpm: Annotated[
         Optional[int],
         Field(
-            ge=30,
-            le=300,
+            ge=1,
             description="Beats per minute (optional). Bounds per model ('bpm' in the model list)",
         ),
     ] = None,
@@ -1055,7 +1040,10 @@ async def text_to_music(
         Optional[str], Field(description="Musical key/scale, e.g. 'C major', 'F# minor' (optional)")
     ] = None,
     timesignature: Annotated[
-        Optional[int], Field(description="Time signature: 2, 3, 4, or 6 (optional)")
+        Optional[int],
+        Field(
+            description="Time signature as beats per bar, e.g. 4 (optional; allowed values per model)"
+        ),
     ] = None,
     vocal_language: Annotated[
         Optional[str], Field(description="Vocal language code, e.g. 'en', 'es' (optional)")
@@ -1063,7 +1051,7 @@ async def text_to_music(
     reference_audio: Annotated[
         Optional[str],
         Field(
-            description="Reference audio for style transfer (URL, data URI, or base64). Its length must be within the model's window ('ref_audio' in the model list, e.g. 5-60s)"
+            description="Reference audio for style transfer (URL, data URI, or base64). Its length must be within the model's window ('ref_audio' in the model list)"
         ),
     ] = None,
     webhook_url: Annotated[
@@ -1075,7 +1063,7 @@ async def text_to_music(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -1098,7 +1086,7 @@ async def text_to_music(
             # mp3-only, so a fixed default would fail on all of them.
             await ensure_model_cache(model=model)
             # Both are required by the API; every current model pins them
-            # (steps 8, guidance 1) and publishes only the range, not a default.
+            # and publishes only the range, not a default.
             if inference_steps is None:
                 inference_steps = _pinned_limit(model, "steps")
             if guidance_scale is None:
@@ -1162,11 +1150,11 @@ async def text_to_music_price(
     ],
     duration: Annotated[
         float,
-        Field(ge=10, le=600, description="Audio duration in seconds, as the job will send it"),
+        Field(gt=0, description="Audio duration in seconds, as the job will send it"),
     ],
     inference_steps: Annotated[
         Optional[int],
-        Field(ge=1, le=100, description="Inference steps. Leave unset when the model fixes it"),
+        Field(ge=1, description="Inference steps. Leave unset when the model fixes it"),
     ] = None,
 ) -> dict[str, Any]:
     """Calculate price for text-to-music generation.
@@ -1216,10 +1204,7 @@ async def audio_url_transcription(
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
     lang: Annotated[
         Optional[str],
-        Field(
-            max_length=16,
-            description=_LANG_HELP,
-        ),
+        Field(description=_LANG_HELP),
     ] = None,
     include_metadata: Annotated[
         Optional[bool],
@@ -1242,7 +1227,7 @@ async def audio_url_transcription(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -1303,7 +1288,7 @@ async def audio_url_transcription_price(
     ] = None,
     ts_level: Annotated[Optional[TimestampLevel], Field(description=_TS_LEVEL_HELP)] = None,
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
-    lang: Annotated[Optional[str], Field(max_length=16, description=_LANG_HELP)] = None,
+    lang: Annotated[Optional[str], Field(description=_LANG_HELP)] = None,
     include_metadata: Annotated[
         Optional[bool],
         Field(

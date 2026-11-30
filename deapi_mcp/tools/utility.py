@@ -80,11 +80,11 @@ async def get_available_models() -> dict[str, Any]:
     General rule: rather than assuming a value, omit the parameter and let the
     model's info.defaults apply, or read the bound from info.limits.
 
-    Example workflow for txt2video with LTX-Video model:
+    Example workflow for txt2video:
     1. Check inference_types includes "txt2video"
-    2. Check limits.max_steps = "1" → must use steps=1
-    3. Check limits.min_fps = "30", max_fps = "30" → must use fps=30
-    4. Use defaults for other parameters (width=512, height=512, frames=120)
+    2. Where limits.min_steps equals limits.max_steps, that is the only valid steps
+    3. Likewise for fps: equal min_fps and max_fps fix the frame rate
+    4. Leave other parameters unset so info.defaults apply (width, height, frames)
 
     Returns:
         dict: Contains 'success', 'models' (list of model objects with name, slug,

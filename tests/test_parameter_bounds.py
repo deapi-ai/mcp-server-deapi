@@ -1,50 +1,36 @@
-"""Static bounds on tool parameters must be API-level constants, never a model's limit.
+"""Tool parameters and descriptions carry no API limits: those are the API's, and change.
 
 A bound in a ``Field`` does two things: it is published in the tool schema as
 a fact, and it rejects the call before the API sees it. Both are wrong when
-the real limit lives on the model card — ``frames<=200`` once refused Ltx2.5's
-valid 241, and ``width<=2048`` would refuse nano-banana-2's 4096 today. The
-API applies the card's own min/max and answers with a clear 422; the enrichment
-block already prints those limits per model.
+the real limit lives on the model card or in the API's own validation, which
+changes without a release of this server: ``frames<=200`` once refused Ltx2.5's
+valid 241, and a music ``duration`` of 10-600 published a range wider than any model allows.
+The API applies its limits itself and answers with a clear 422; the enrichment
+block prints each model's card limits.
 
-What stays is what the API enforces regardless of model, as an API-wide base rule:
-``between:1,10240`` on the pixel-priced tools, ``duration 10-600`` and
-``bpm 30-300`` and ``inference_steps 1-100`` and ``guidance_scale 0-20`` on music,
-``scale 1-16`` on video upscale, ``speed >= 0.5`` on TTS, and plain sanity floors
-(``>= 1``). Music's guidance is card-driven too, but the music endpoint also
-limits it to 0-20 on every model, so its ceiling is a fact.
+What stays is a plain sanity floor (``>= 0``, ``>= 1``, ``> 0``) and this
+server's own guard on list length (``MAX_MEDIA_INPUTS``). The same goes for
+the text an agent reads: no maxima, ranges, sizes, multipliers or prices.
 """
 
 import inspect
+import re
 import typing
+from collections.abc import Iterator
+from typing import Any
 
-from deapi_mcp.tools import audio, embedding, image, prompt, utility, video, web
+from deapi_mcp.tools import account, audio, embedding, image, prompt, utility, video, web
+from deapi_mcp.utils import MAX_MEDIA_INPUTS
 
-TOOL_MODULES = (audio, embedding, image, prompt, utility, video, web)
+TOOL_MODULES = (account, audio, embedding, image, prompt, utility, video, web)
 
 # Parameters whose limits come from the model card: they may carry a floor,
 # never a ceiling.
 CARD_DRIVEN = {"width", "height", "steps", "guidance_scale", "guidance", "frames", "fps", "speed"}
 
 # Ceilings that are API-wide base rules, not card limits. Key: (tool, parameter).
-API_CONSTANT_CEILINGS = {
-    ("image_remove_background_price", "width"): 10240,
-    ("image_remove_background_price", "height"): 10240,
-    ("image_to_text_price", "width"): 10240,
-    ("image_to_text_price", "height"): 10240,
-    ("image_upscale_price", "width"): 10240,
-    ("image_upscale_price", "height"): 10240,
-    ("video_upscale_price", "width"): 10240,
-    ("video_upscale_price", "height"): 10240,
-    ("text_to_music", "duration"): 600,
-    ("text_to_music_price", "duration"): 600,
-    ("text_to_music", "inference_steps"): 100,
-    ("text_to_music_price", "inference_steps"): 100,
-    ("text_to_music", "bpm"): 300,
-    ("text_to_music", "guidance_scale"): 20.0,
-    ("video_upscale", "scale"): 16,
-    ("video_upscale_price", "scale"): 16,
-}
+# Empty: limits are the API's to set and change, so none is pinned here.
+API_CONSTANT_CEILINGS: dict[tuple[str, str], float] = {}
 
 
 def bounded_parameters():
@@ -95,3 +81,67 @@ def test_api_constant_list_is_not_stale():
     present = {(tool, pname) for tool, pname, _ in bounded_parameters()}
     missing = set(API_CONSTANT_CEILINGS) - present
     assert not missing, f"listed as API constants but no longer bounded: {missing}"
+
+
+# --- the published schema and descriptions ------------------------------------------------------
+
+# Sanity floors a schema may carry, by JSON Schema keyword.
+ALLOWED_FLOORS = {"minimum": {0, 1}, "exclusiveMinimum": {0}, "minLength": {1}, "minItems": {1}}
+
+
+def _walk(schema: Any, path: str) -> Iterator[tuple[str, str, Any]]:
+    if isinstance(schema, dict):
+        for key, value in schema.items():
+            yield path, key, value
+            yield from _walk(value, f"{path}.{key}")
+    elif isinstance(schema, list):
+        for i, item in enumerate(schema):
+            yield from _walk(item, f"{path}[{i}]")
+
+
+async def _tools() -> list[Any]:
+    from deapi_mcp.server_remote import mcp
+
+    return list(await mcp.list_tools(run_middleware=False))
+
+
+async def test_schemas_carry_only_sanity_floors():
+    """No maximum anywhere; floors only at 0 or 1; list length only this server's own guard."""
+    offenders = []
+    for tool in await _tools():
+        for path, key, value in _walk(tool.parameters, tool.name):
+            if key in ("maximum", "exclusiveMaximum", "maxLength"):
+                offenders.append((path, key, value))
+            elif key == "maxItems" and value != MAX_MEDIA_INPUTS:
+                offenders.append((path, key, value))
+            elif key in ALLOWED_FLOORS and value not in ALLOWED_FLOORS[key]:
+                offenders.append((path, key, value))
+    assert not offenders, offenders
+
+
+# What a limit or a price looks like in prose. Examples and identifiers stay allowed
+# ("e.g. 'en'", "-1 for random", "ISO 3166-1", a model slug with digits in it).
+LIMIT_PATTERNS = [
+    r"\b(max|min|maximum|minimum|up to|at most|at least|caps? (it )?at|limit(ed)? to)\s*~?\d",
+    r"\b\d+(\.\d+)?\s*(MB|MiB|KB|GB|chars?|characters|px|pixels|seconds|secs?|minutes|mins?)\b",
+    r"\b\d+(\.\d+)?\s*s\b",
+    r"(?<!ISO )\b\d+(\.\d+)?\s*[-–]\s*\d+(\.\d+)?\b",
+    r"\b\d+(\.\d+)?x\b|\bx\d|~\d",
+    r"\$\s*\d|\bUSD\s*\d|\d\s*(USD|cents?)\b",
+    r"\b(doubles|triples|quadruples|halves) the price\b",
+]
+
+
+async def test_descriptions_quote_no_limits_or_prices():
+    """Limits and prices are the API's and change: descriptions point to the model list."""
+    offenders = []
+    for tool in await _tools():
+        texts = [("description", tool.description or "")]
+        for name, prop in (tool.parameters.get("properties") or {}).items():
+            texts.append((name, prop.get("description") or ""))
+        for where, text in texts:
+            for pattern in LIMIT_PATTERNS:
+                match = re.search(pattern, text)
+                if match:
+                    offenders.append((tool.name, where, match.group(0)))
+    assert not offenders, offenders

@@ -48,14 +48,14 @@ async def image_to_video(
         Optional[List[str]],
         Field(
             max_length=MAX_MEDIA_INPUTS,
-            description="Reference images (URL, data URI or base64), in order: ref_images[0] is <Picture 1> in the prompt, ref_images[1] is <Picture 2>, and so on. Each within a 1:4-4:1 aspect ratio. Only for models listing image refs in the model list; replaces first_frame_image",
+            description="Reference images (URL, data URI or base64), in order: ref_images[0] is <Picture 1> in the prompt, ref_images[1] is <Picture 2>, and so on. Each within the aspect ratio limits the API sets. Only for models listing image refs in the model list; replaces first_frame_image",
         ),
     ] = None,
     ref_videos: Annotated[
         Optional[List[str]],
         Field(
             max_length=MAX_MEDIA_INPUTS,
-            description="Reference videos (URL, data URI or base64), in order: ref_videos[0] is <Video 1>. Usually at most one, a few seconds long (see the model list). A video with a soundtrack takes <Audio 1> and shifts every ref_audios label by one",
+            description="Reference videos (URL, data URI or base64), in order: ref_videos[0] is <Video 1>. How many and how long: see the model list. A video with a soundtrack takes <Audio 1> and shifts every ref_audios label by one",
         ),
     ] = None,
     ref_audios: Annotated[
@@ -123,7 +123,7 @@ async def image_to_video(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -301,7 +301,7 @@ async def text_to_video(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -396,13 +396,13 @@ async def image_to_video_price(
         Optional[int],
         Field(
             ge=0,
-            description="How many ref_images the job will send. More than 2 doubles the price",
+            description="How many ref_images the job will send. Several images add a surcharge",
         ),
     ] = None,
     ref_videos_count: Annotated[
         Optional[int],
         Field(
-            ge=0, description="How many ref_videos the job will send. Any video triples the price"
+            ge=0, description="How many ref_videos the job will send. Any video adds a surcharge"
         ),
     ] = None,
     ref_audios_count: Annotated[
@@ -413,8 +413,7 @@ async def image_to_video_price(
     """Calculate price for image-to-video generation.
 
     For reference mode, pass the number of reference files the job will carry
-    (not the files themselves). Surcharges do not stack: the highest applies, so
-    4 images plus a video is x3, not x6.
+    (not the files themselves). Surcharges do not stack: only the highest applies.
 
     Returns:
         dict: Contains 'success' and 'price' information
@@ -611,7 +610,7 @@ async def audio_to_video(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -775,7 +774,7 @@ _VIDEO_FILE_HELP = (
 )
 _PRESET_HELP = (
     "Detail level: 'fast', 'balanced' or 'detail'. Higher presets read small on-screen text "
-    "and logos but cost more (roughly x1 / x1.7 / x3.75 machine time). Unset: 'balanced', "
+    "and logos but cost more machine time. Unset: 'balanced', "
     "or the cheapest preset the model offers. Ignored by models without presets"
 )
 
@@ -817,7 +816,7 @@ async def video_description(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -902,7 +901,7 @@ async def video_description_price(
     platform: Annotated[
         Optional[DescriptionPlatform],
         Field(
-            description="Where the video comes from; only with duration_seconds. 'tiktok' uses a fixed price card (max 10 minutes). Omitted, the quote is for an uploaded file and can come in under a URL job's charge"
+            description="Where the video comes from; only with duration_seconds. 'tiktok' uses a fixed price card. Omitted, the quote is for an uploaded file and can come in under a URL job's charge"
         ),
     ] = None,
     preset: Annotated[Optional[VideoDescriptionPreset], Field(description=_PRESET_HELP)] = None,
@@ -980,8 +979,7 @@ async def video_upscale(
         Optional[int],
         Field(
             ge=1,
-            le=16,
-            description="Upscale factor, only for models with a 'scale' range in the model list (FlashVSR_Tiny: 2-4). Unset, those models use their smallest factor. Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and refuse this field",
+            description="Upscale factor, only for models with a 'scale' range in the model list. Unset, those models use their smallest factor. Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and refuse this field",
         ),
     ] = None,
     webhook_url: Annotated[
@@ -993,7 +991,7 @@ async def video_upscale(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -1058,7 +1056,6 @@ async def video_upscale_price(
         Optional[int],
         Field(
             ge=1,
-            le=10240,
             description="Video width in pixels. Provide width+height to estimate without uploading a file.",
         ),
     ] = None,
@@ -1066,7 +1063,6 @@ async def video_upscale_price(
         Optional[int],
         Field(
             ge=1,
-            le=10240,
             description="Video height in pixels. Provide width+height to estimate without uploading a file.",
         ),
     ] = None,
@@ -1074,8 +1070,7 @@ async def video_upscale_price(
         Optional[int],
         Field(
             ge=1,
-            le=16,
-            description="Upscale factor, only for models with a 'scale' range in the model list (FlashVSR_Tiny: 2-4). Unset, those models use their smallest factor. Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and refuse this field",
+            description="Upscale factor, only for models with a 'scale' range in the model list. Unset, those models use their smallest factor. Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and refuse this field",
         ),
     ] = None,
     duration: Annotated[

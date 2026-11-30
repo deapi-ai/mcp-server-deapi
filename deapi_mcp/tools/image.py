@@ -110,7 +110,7 @@ async def text_to_image(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -232,7 +232,7 @@ async def image_to_image(
         Optional[list[Any]],
         Field(
             max_length=MAX_MEDIA_INPUTS,
-            description="Several source images to edit together, each a URL, data URI or base64 string. How many a model takes is 'up to N input image(s)' in the model list (the API caps it at 5). Mutually exclusive with 'image'",
+            description="Several source images to edit together, each a URL, data URI or base64 string. How many a model takes is 'up to N input image(s)' in the model list. Mutually exclusive with 'image'",
         ),
     ] = None,
     webhook_url: Annotated[
@@ -244,7 +244,7 @@ async def image_to_image(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -359,7 +359,7 @@ async def image_to_text(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -440,7 +440,7 @@ async def text_to_image_price(
     quality: Annotated[
         Optional[str],
         Field(
-            description="Quality tier, e.g. 'low', 'medium', 'high'. On gpt-image-1.5 the tiers differ ~14x in price, so quoting without it can be badly wrong"
+            description="Quality tier, e.g. 'low', 'medium', 'high'. On gpt-image-1.5 the tiers differ sharply in price, so quoting without it can be badly wrong"
         ),
     ] = None,
     loras: Annotated[
@@ -626,13 +626,11 @@ async def image_to_text_price(
     ] = None,
     width: Annotated[
         Optional[int],
-        Field(ge=1, le=10240, description="Image width in pixels (required if image not provided)"),
+        Field(ge=1, description="Image width in pixels (required if image not provided)"),
     ] = None,
     height: Annotated[
         Optional[int],
-        Field(
-            ge=1, le=10240, description="Image height in pixels (required if image not provided)"
-        ),
+        Field(ge=1, description="Image height in pixels (required if image not provided)"),
     ] = None,
     language: Annotated[Optional[str], Field(description="Language code (optional)")] = None,
 ) -> dict[str, Any]:
@@ -672,7 +670,7 @@ async def image_remove_background(
     image: Annotated[
         str,
         Field(
-            description="Image as URL (e.g., from text_to_image result), data URI (data:image/png;base64,...), or base64 string. URLs are recommended when chaining tools to avoid base64 context bloat. Supported formats: JPG, JPEG, PNG, GIF, BMP, WebP. Max 10MB."
+            description="Image as URL (e.g., from text_to_image result), data URI (data:image/png;base64,...), or base64 string. URLs are recommended when chaining tools to avoid base64 context bloat. Supported formats: JPG, JPEG, PNG, GIF, BMP, WebP."
         ),
     ],
     model: Annotated[str, Field(description="Background removal model (e.g., 'Ben2')")],
@@ -685,7 +683,7 @@ async def image_remove_background(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -741,13 +739,11 @@ async def image_remove_background_price(
     ] = None,
     width: Annotated[
         Optional[int],
-        Field(ge=1, le=10240, description="Image width in pixels (required if image not provided)"),
+        Field(ge=1, description="Image width in pixels (required if image not provided)"),
     ] = None,
     height: Annotated[
         Optional[int],
-        Field(
-            ge=1, le=10240, description="Image height in pixels (required if image not provided)"
-        ),
+        Field(ge=1, description="Image height in pixels (required if image not provided)"),
     ] = None,
 ) -> dict[str, Any]:
     """Calculate price for image background removal.
@@ -786,7 +782,7 @@ async def image_upscale(
     image: Annotated[
         str,
         Field(
-            description="Image as URL (e.g., from text_to_image result), data URI (data:image/png;base64,...), or base64 string. URLs are recommended when chaining tools to avoid base64 context bloat. Supported formats: JPG, JPEG, PNG, GIF, BMP, WebP. Max 10MB."
+            description="Image as URL (e.g., from text_to_image result), data URI (data:image/png;base64,...), or base64 string. URLs are recommended when chaining tools to avoid base64 context bloat. Supported formats: JPG, JPEG, PNG, GIF, BMP, WebP."
         ),
     ],
     model: Annotated[str, Field(description="Upscaling model (e.g., 'RealESRGAN_x4')")],
@@ -799,7 +795,7 @@ async def image_upscale(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -855,13 +851,11 @@ async def image_upscale_price(
     ] = None,
     width: Annotated[
         Optional[int],
-        Field(ge=1, le=10240, description="Image width in pixels (required if image not provided)"),
+        Field(ge=1, description="Image width in pixels (required if image not provided)"),
     ] = None,
     height: Annotated[
         Optional[int],
-        Field(
-            ge=1, le=10240, description="Image height in pixels (required if image not provided)"
-        ),
+        Field(ge=1, description="Image height in pixels (required if image not provided)"),
     ] = None,
 ) -> dict[str, Any]:
     """Calculate price for image upscaling.

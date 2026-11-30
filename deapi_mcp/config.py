@@ -91,12 +91,12 @@ class Settings(BaseSettings):
     )
 
     # Media a tool call uploads, in megabytes: the files of one call together, and the cap
-    # on any single file. deAPI refuses a request body over 75 MB, so more is never useful;
-    # lower it to bound the memory one call can take.
+    # on any single file. This server's own limit, which bounds the memory one call can
+    # take; the API applies its own size limits on top.
     max_upload_mb: int = Field(
         default=75,
         ge=1,
-        description="Most media one tool call uploads, in MB (all its files together)",
+        description="Most media one tool call uploads, in MB (all its files together); a server limit",
     )
 
     # Creating, changing and deleting API keys from MCP (deapi_mcp/tools/account.py). Off,

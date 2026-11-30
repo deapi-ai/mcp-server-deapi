@@ -30,7 +30,7 @@ DateField = Annotated[
     ),
 ]
 PageField = Annotated[Optional[int], Field(ge=1, description="Page number, from 1")]
-LimitField = Annotated[Optional[int], Field(ge=1, le=100, description="Items per page (max 100)")]
+LimitField = Annotated[Optional[int], Field(ge=1, description="Items per page")]
 KeyIdField = Annotated[int, Field(ge=1, description="The key's numeric id (see list_api_keys)")]
 
 MANAGEMENT_OFF = (
@@ -197,7 +197,7 @@ ExpiresField = Annotated[
 ]
 SpendLimitField = Annotated[
     Optional[float],
-    Field(ge=0, le=999999.999999, description="Spend cap in USD for each reset window. Optional"),
+    Field(ge=0, description="Spend cap in USD for each reset window. Optional"),
 ]
 ResetField = Annotated[
     Optional[Literal["none", "daily", "weekly", "monthly"]],
@@ -205,12 +205,12 @@ ResetField = Annotated[
 ]
 IpField = Annotated[
     Optional[list[str]],
-    Field(max_length=20, description="IP addresses or CIDR ranges allowed to use the key"),
+    Field(description="IP addresses or CIDR ranges allowed to use the key"),
 ]
 
 
 async def create_api_key(
-    name: Annotated[str, Field(min_length=1, max_length=255, description="A name for the key")],
+    name: Annotated[str, Field(min_length=1, description="A name for the key")],
     expires_at: ExpiresField = None,
     spend_limit: SpendLimitField = None,
     reset_interval: ResetField = None,

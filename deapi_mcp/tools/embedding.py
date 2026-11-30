@@ -26,7 +26,7 @@ async def text_to_embedding(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:

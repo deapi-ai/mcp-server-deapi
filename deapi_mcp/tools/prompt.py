@@ -30,7 +30,7 @@ PromptBoosterType = Literal[
 
 
 async def prompt_booster(
-    prompt: Annotated[str, Field(min_length=3, description="The prompt to enhance.")],
+    prompt: Annotated[str, Field(min_length=1, description="The prompt to enhance.")],
     type: Annotated[
         PromptBoosterType,
         Field(
@@ -46,7 +46,7 @@ async def prompt_booster(
     negative_prompt: Annotated[
         Optional[str],
         Field(
-            min_length=3,
+            min_length=1,
             description="Optional negative prompt to enhance alongside the main prompt.",
         ),
     ] = None,
@@ -102,14 +102,14 @@ async def prompt_booster(
 
 
 async def prompt_booster_price(
-    prompt: Annotated[str, Field(min_length=3, description="The prompt to enhance.")],
+    prompt: Annotated[str, Field(min_length=1, description="The prompt to enhance.")],
     type: Annotated[
         PromptBoosterType,
         Field(description="Inference type in v2 dot notation (e.g., 'images.generations')."),
     ],
     model_slug: Annotated[str, Field(description="Slug of the target deAPI model.")],
     negative_prompt: Annotated[
-        Optional[str], Field(min_length=3, description="Optional negative prompt.")
+        Optional[str], Field(min_length=1, description="Optional negative prompt.")
     ] = None,
     image: Annotated[
         Optional[str],

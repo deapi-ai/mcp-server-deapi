@@ -376,24 +376,20 @@ _CGNAT_RANGE = ipaddress.ip_network("100.64.0.0/10")
 # Never-media content types; refused so the fetchers cannot pull internal pages.
 _REFUSED_CONTENT_TYPES = ("text/", "application/json", "application/xml")
 
-# Per-type body caps (bytes): deAPI's own upload limits, so nothing the API would refuse
-# is ever held in memory. Each is also capped by DEAPI_MAX_UPLOAD_MB (``upload_cap``).
-MAX_IMAGE_BYTES = 10 * 1024 * 1024
-MAX_AUDIO_BYTES = 20 * 1024 * 1024
-MAX_VIDEO_BYTES = 50 * 1024 * 1024
-# Most media inputs one list parameter takes; above any model's own limit (deAPI caps
-# reference files at 12 in all).
+# This server's own cap on the media inputs one list parameter takes, a guard against a
+# runaway list, not the API's limit: how many files a model takes is on its card, and the
+# API refuses more with a 422.
 MAX_MEDIA_INPUTS = 16
 
 
 def max_upload_bytes() -> int:
-    """What one tool call may upload in all (``DEAPI_MAX_UPLOAD_MB``)."""
+    """What one tool call may upload in all (``DEAPI_MAX_UPLOAD_MB``).
+
+    This server's own limit, which bounds the memory one call can take; it is also the
+    cap on any single fetched file. The API applies its own size limits and answers a
+    file it refuses with an error of its own.
+    """
     return settings.max_upload_mb * 1024 * 1024
-
-
-def upload_cap(type_cap: int) -> int:
-    """A per-type cap, never above the per-call total."""
-    return min(type_cap, max_upload_bytes())
 
 
 def _ip_is_public(ip_str: str) -> bool:
@@ -557,9 +553,7 @@ async def fetch_image_from_url(url: str, timeout: float = 30.0) -> Tuple[bytes, 
     Fetched through ``safe_fetch``: non-public hosts, redirects onto them,
     oversized bodies and non-media content are refused.
     """
-    content, content_type = await safe_fetch(
-        url, max_bytes=upload_cap(MAX_IMAGE_BYTES), timeout=timeout
-    )
+    content, content_type = await safe_fetch(url, max_bytes=max_upload_bytes(), timeout=timeout)
     ext = "png"  # default
     if "jpeg" in content_type or "jpg" in content_type:
         ext = "jpg"
@@ -633,9 +627,7 @@ async def fetch_audio_from_url(url: str, timeout: float = 30.0) -> Tuple[bytes, 
     Raises:
         ValueError: If URL cannot be fetched or is not valid audio
     """
-    content, content_type = await safe_fetch(
-        url, max_bytes=upload_cap(MAX_AUDIO_BYTES), timeout=timeout
-    )
+    content, content_type = await safe_fetch(url, max_bytes=max_upload_bytes(), timeout=timeout)
     ext = "mp3"  # default
     if "wav" in content_type:
         ext = "wav"
@@ -701,9 +693,7 @@ async def fetch_video_from_url(url: str, timeout: float = 60.0) -> Tuple[bytes, 
     Raises:
         ValueError: If URL cannot be fetched or is not valid video
     """
-    content, content_type = await safe_fetch(
-        url, max_bytes=upload_cap(MAX_VIDEO_BYTES), timeout=timeout
-    )
+    content, content_type = await safe_fetch(url, max_bytes=max_upload_bytes(), timeout=timeout)
     ext = "mp4"  # default
     if "webm" in content_type:
         ext = "webm"
@@ -784,5 +774,5 @@ def check_upload_budget(files: Sequence[Tuple[str, Tuple[str, Any, str]]]) -> No
     if total > limit:
         raise InputError(
             f"The media inputs add up to more than {limit // (1024 * 1024)} MB, "
-            "the most one request takes; send fewer or smaller files."
+            "this server's limit for one call; send fewer or smaller files."
         )
