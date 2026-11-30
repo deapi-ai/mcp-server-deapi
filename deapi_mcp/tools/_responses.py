@@ -90,16 +90,15 @@ def build_job_response(result: ToolResult, job_id: str) -> Dict[str, Any]:
     return response
 
 
-def build_price_response(price_response: Dict[str, Any]) -> Dict[str, Any]:
-    """Wrap a /price answer, flagging a quote that is not a real price.
+def build_price_response(price: Dict[str, Any]) -> Dict[str, Any]:
+    """Wrap a quote (the API's price fields), flagging one that is not a real price.
 
     For a partner model whose cost is settled after the job runs (seedance, the
     gpt-image and nano-banana test models), the API may answer `price: 0` with
     `estimate_basis: "unavailable"`. Passed through bare, that reads as free.
     """
-    data = price_response.get("data", {}) or {}
-    response: Dict[str, Any] = {"success": True, "price": data}
-    if isinstance(data, dict) and data.get("estimate_basis") == "unavailable":
+    response: Dict[str, Any] = {"success": True, "price": price}
+    if isinstance(price, dict) and price.get("estimate_basis") == "unavailable":
         response["warning"] = (
             "No price estimate is available for this request: the 0 above is not the cost. "
             "The job is charged after it runs; check the job's price when it finishes."

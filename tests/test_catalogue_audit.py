@@ -101,6 +101,24 @@ def tool_env(module, *cards, result=None):
         forget_models()
 
 
+@contextmanager
+def api_env(module, *cards):
+    """A fake deAPI whose catalogue holds `cards` (also loaded as this call's cards)."""
+    from tests.golden_harness import fake_deapi
+
+    remember_models(cards)
+    raw = [c.model_dump(exclude_none=True) for c in cards]
+    try:
+        with (
+            fake_deapi("tok-audit", catalogue=raw) as api,
+            patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock()) as ensure,
+        ):
+            api.ensure = ensure
+            yield api
+    finally:
+        forget_models()
+
+
 B64_AUDIO = "data:audio/mpeg;base64,AAAA"
 B64_VIDEO = "data:video/mp4;base64,AAAA"
 B64_IMAGE = "data:image/png;base64,AAAA"
@@ -218,11 +236,11 @@ class TestSpeech:
         """A cold cache sent no mode, and the API's custom_voice default 422s Qwen3 Base."""
         from deapi_mcp.tools.audio import text_to_audio_price
 
-        with tool_env("audio", QWEN_BASE) as client:
+        with api_env("audio", QWEN_BASE) as api:
             await text_to_audio_price(text="Hello there", model=QWEN_BASE.slug)
 
-        client.ensure.assert_awaited()
-        assert client.calculate_price.call_args.kwargs["json_data"]["mode"] == "voice_clone"
+        api.ensure.assert_awaited()
+        assert api.fields("audio/speech/price")["mode"] == "voice_clone"
 
     async def test_music_takes_pinned_steps_and_guidance_from_the_card(self):
         from deapi_mcp.tools.audio import text_to_music
@@ -241,14 +259,11 @@ class TestSpeech:
     async def test_music_price_sends_both_required_fields(self):
         from deapi_mcp.tools.audio import text_to_music_price
 
-        with tool_env("audio", ACESTEP) as client:
+        with api_env("audio", ACESTEP) as api:
             await text_to_music_price(model=ACESTEP.slug, duration=60)
 
-        assert client.calculate_price.call_args.kwargs["data"] == {
-            "model": ACESTEP.slug,
-            "duration": "60",
-            "inference_steps": "8",
-        }
+        sent = api.fields("audio/music/price")
+        assert (sent["model"], sent["duration"], sent["inference_steps"]) == (ACESTEP.slug, 60, 8)
 
     def test_music_reference_window_is_shown(self):
         assert "ref_audio=5-60s" in _format_model_info(
@@ -289,11 +304,10 @@ class TestVideoUpscale:
     async def test_price_can_read_the_video(self):
         from deapi_mcp.tools.video import video_upscale_price
 
-        with tool_env("video", ESRGAN_X4) as client:
+        with api_env("video", ESRGAN_X4) as api:
             await video_upscale_price(model=ESRGAN_X4.slug, video=B64_VIDEO)
 
-        kwargs = client.calculate_price.call_args.kwargs
-        assert list(kwargs["files"]) == ["video"]
+        assert [f["field"] for f in api.files("videos/upscales/price")] == ["video"]
 
 
 class TestVideoGeneration:
@@ -322,11 +336,11 @@ class TestVideoGeneration:
         """seedance-2.5 goes to 721 frames and 2206 px; le=200/2048 refused them."""
         from deapi_mcp.tools.video import image_to_video_price
 
-        with tool_env("video") as client:
+        with api_env("video") as api:
             out = await image_to_video_price(model="seedance-2.5", frames=frames, width=width)
 
         assert out["success"] is True
-        assert client.calculate_price.call_args.kwargs["json_data"]["frames"] == frames
+        assert api.fields("videos/animations/price")["frames"] == frames
 
 
 # =============================================================================
@@ -353,12 +367,11 @@ class TestImages:
         """The price follows the input size on gpt-image; without the file it guessed."""
         from deapi_mcp.tools.image import image_to_image_price
 
-        with tool_env("image") as client:
+        with api_env("image") as api:
             await image_to_image_price(prompt="p", model="gpt-image-2", image=B64_IMAGE)
 
-        kwargs = client.calculate_price.call_args.kwargs
-        assert [name for name, _ in kwargs["files"]] == ["image"]
-        assert "width" not in kwargs["data"]
+        assert [f["field"] for f in api.files("images/edits/price")] == ["image"]
+        assert "width" not in api.fields("images/edits/price")
 
     async def test_ocr_returns_the_text_inline_by_default(self):
         """A chat client often cannot fetch result_url; transcripts are inline by default too."""
@@ -372,12 +385,12 @@ class TestImages:
     async def test_size_priced_tools_take_an_image_or_both_sides(self):
         from deapi_mcp.tools.image import image_upscale_price
 
-        with tool_env("image") as client:
+        with api_env("image") as api:
             refused = await image_upscale_price(model="RealESRGAN_x4", width=512)
             await image_upscale_price(model="RealESRGAN_x4", image=B64_IMAGE)
 
         assert refused["success"] is False
-        assert list(client.calculate_price.call_args.kwargs["files"]) == ["image"]
+        assert [f["field"] for f in api.files("images/upscales/price")] == ["image"]
 
 
 # =============================================================================
@@ -394,9 +407,9 @@ class TestPlumbing:
         assert build_job_response(result, "j")["source_metadata"]["title"] == "A video"
 
     def test_unavailable_price_is_flagged(self):
-        out = build_price_response({"data": {"price": 0.0, "estimate_basis": "unavailable"}})
+        out = build_price_response({"price": 0.0, "estimate_basis": "unavailable"})
         assert "not the cost" in out["warning"]
-        assert "warning" not in build_price_response({"data": {"price": 0.5}})
+        assert "warning" not in build_price_response({"price": 0.5})
 
     def test_validation_errors_carry_every_field_message(self):
         body = {

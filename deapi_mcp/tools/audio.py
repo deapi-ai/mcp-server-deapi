@@ -2,12 +2,13 @@
 
 from typing import Annotated, Any, Literal, Optional
 
+from deapi_sdk import form_bool
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
 from ..middleware import ensure_model_cache, get_cached_model
 from ..polling_manager import PollingManager
-from ..utils import form_bool, prepare_audio_upload_async, prepare_video_upload_async
+from ..utils import prepare_audio_upload_async, prepare_video_upload_async
 from ._price_helpers import _to_number, get_model_defaults, get_model_features, get_model_limits
 from ._responses import (
     build_job_response,
@@ -261,20 +262,18 @@ async def audio_transcription_price(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang)
-
-            form_data["duration_seconds"] = str(duration_seconds)
-
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.transcription.create_price(
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    duration_seconds=duration_seconds,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -282,9 +281,6 @@ async def audio_transcription_price(
         return {"success": False, "error": f"Unexpected error: {str(e)}"}
 
 
-# Synchronous transcription: fast transcription for short audio clips. One request, the
-# transcript in the response, no job. Its limits are the API's and may change, so none is
-# checked or quoted here: a clip over them is a 422 that states the current limit.
 DEFAULT_SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
 SYNC_AVAILABILITY_NOTE = (
     "Synchronous transcription is in limited availability; accounts without access get a "
@@ -444,7 +440,7 @@ async def audio_transcription_sync_price(
                 data={"model": model, "duration_seconds": str(duration_seconds)},
             )
 
-            return build_price_response(price_response)
+            return build_price_response(price_response.get("data") or {})
 
     except DeapiAPIError as e:
         return _sync_transcription_error(e, alternative="audio_transcription_price")
@@ -658,36 +654,26 @@ async def text_to_audio_price(
     try:
         client = get_client()
         async with client:
-            # Mode, lang and voice all come from the card; a cold cache (first call
-            # after a restart) would send Kokoro's lang to a Qwen3 model.
+            # The mode comes from the card's features; voice, lang, format, speed and
+            # sample rate unset here the SDK fills from the card (a voice the language
+            # offers). A cold cache (first call after a restart) would read no card.
             await ensure_model_cache(model=model)
-            resolved_mode = mode or _resolve_tts_mode(model)
-
-            card = _tts_defaults(model, lang)
-            request_data = {
-                "text": text,
-                "model": model,
-                "voice": voice if voice is not None else card["voice"],
-                "lang": lang if lang is not None else (card["lang"] or "en-us"),
-                "speed": speed if speed is not None else (card["speed"] or 1.0),
-                "format": audio_format if audio_format is not None else (card["format"] or "mp3"),
-                "sample_rate": (
-                    sample_rate if sample_rate is not None else (card["sample_rate"] or 24000)
+            price = await client.quote(
+                lambda: client.sdk.audio.synthesize_price(
+                    model=model,
+                    text=text,
+                    count_text=count_text,
+                    mode=mode or _resolve_tts_mode(model),
+                    voice=voice,
+                    lang=lang,
+                    speed=speed,
+                    format=audio_format,
+                    sample_rate=sample_rate,
+                    instruct=instruct or None,
                 ),
-            }
-            if resolved_mode:
-                request_data["mode"] = resolved_mode
-            if instruct:
-                request_data["instruct"] = instruct
-            if count_text is not None:
-                request_data["count_text"] = count_text
-
-            price_response = await client.calculate_price(
-                endpoint="audio/speech/price",
-                json_data=request_data,
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -799,20 +785,18 @@ async def video_file_transcription_price(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang)
-
-            form_data["duration_seconds"] = str(duration_seconds)
-
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.transcription.create_price(
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    duration_seconds=duration_seconds,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -960,26 +944,21 @@ async def video_url_transcription_price(
                 return input_error_response(
                     "'platform' is only accepted with 'duration_seconds'; with a URL the API derives the platform from the source."
                 )
-
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang, include_metadata)
-
-            if video_url:
-                form_data["source_url"] = video_url
-            if duration_seconds is not None:
-                form_data["duration_seconds"] = str(duration_seconds)
-            if platform:
-                form_data["platform"] = platform
-
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.transcription.create_price(
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    include_metadata=include_metadata,
+                    platform=platform or None,
+                    source_url=video_url or None,
+                    duration_seconds=duration_seconds,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -1172,18 +1151,13 @@ async def text_to_music_price(
                 return input_error_response(
                     "inference_steps is required for this model: it does not fix it (see its limits in the model list)."
                 )
-            form_data = {
-                "model": model,
-                "duration": str(duration),
-                "inference_steps": str(inference_steps),
-            }
-
-            price_response = await client.calculate_price(
-                endpoint="audio/music/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.audio.compose_price(
+                    model=model, duration=duration, inference_steps=inference_steps
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -1326,27 +1300,21 @@ async def audio_url_transcription_price(
                 return input_error_response(
                     "'platform' is only accepted with 'duration_seconds'; with a URL the API derives the platform from the source."
                 )
-
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang, include_metadata)
-
-            if platform:
-                form_data["platform"] = platform
-
-            if audio_url:
-                form_data["source_url"] = audio_url
-            if duration_seconds is not None:
-                form_data["duration_seconds"] = str(duration_seconds)
-
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.transcription.create_price(
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    include_metadata=include_metadata,
+                    platform=platform or None,
+                    source_url=audio_url or None,
+                    duration_seconds=duration_seconds,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}

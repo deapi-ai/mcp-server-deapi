@@ -94,7 +94,7 @@ async def text_to_embedding_price(
                 json_data=request_data,
             )
 
-            return build_price_response(price_response)
+            return build_price_response(price_response.get("data") or {})
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}

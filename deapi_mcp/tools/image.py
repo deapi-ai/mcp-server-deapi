@@ -2,6 +2,7 @@
 
 from typing import Annotated, Any, Dict, Optional
 
+from deapi_sdk import form_bool
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
@@ -11,10 +12,10 @@ from ..utils import (
     MAX_MEDIA_INPUTS,
     InputError,
     check_upload_budget,
-    form_bool,
     prepare_image_upload_async,
+    sdk_file,
 )
-from ._price_helpers import resolve_from_card, resolve_generation_params
+from ._price_helpers import resolve_from_card
 from ._responses import build_job_response, build_price_response, input_error_response
 
 
@@ -31,22 +32,39 @@ def _lora_form_fields(loras: list[Any]) -> Dict[str, str]:
     return fields
 
 
+def _loras(loras: Optional[list[Any]]) -> Optional[list[dict[str, Any]]]:
+    """LoRAs as the SDK sends them: each with its name and weight (1 when not given)."""
+    if not loras:
+        return None
+    return [{"name": str(lora["name"]), "weight": lora.get("weight", 1)} for lora in loras]
+
+
+async def _edit_sources(image: Optional[str], images: Optional[list[Any]]) -> dict[str, Any]:
+    """The source image(s) of an edit as SDK arguments: ``image``, or ``images`` (``images[]``)."""
+    if images:
+        uploads = []
+        for item in images:
+            uploads.append(("images[]", (await prepare_image_upload_async(item, "images"))[1]))
+            check_upload_budget(uploads)
+        return {"images": [sdk_file(upload) for upload in uploads]}
+    if image:
+        return {"image": sdk_file(await prepare_image_upload_async(image, "image"))}
+    return {}
+
+
 async def _image_or_size(
-    image: Optional[str], width: Optional[int], height: Optional[int], form_data: dict[str, Any]
-) -> Optional[dict[str, Any]]:
-    """Fill a size-priced quote from an image upload or from width and height.
+    image: Optional[str], width: Optional[int], height: Optional[int]
+) -> dict[str, Any]:
+    """The source of a size-priced quote: the image upload, or its width and height.
 
     The API reads the size from the file when there is one and requires both
-    dimensions otherwise. Returns the `files` to send, or None.
+    dimensions otherwise.
     """
     if image:
-        field_name, file_tuple = await prepare_image_upload_async(image, "image")
-        return {field_name: file_tuple}
+        return {"image": sdk_file(await prepare_image_upload_async(image, "image"))}
     if width is None or height is None:
         raise InputError("pass the image, or its width and height: the price follows its size")
-    form_data["width"] = str(width)
-    form_data["height"] = str(height)
-    return None
+    return {"width": width, "height": height}
 
 
 async def text_to_image(
@@ -460,36 +478,24 @@ async def text_to_image_price(
     try:
         client = get_client()
         async with client:
-            # Omit rather than pass None: resolve_generation_params reads seed with
-            # a .get default, so an explicit None would override it and send a null
-            # seed, which the API rejects.
-            user_params: Dict[str, Any] = {"width": width, "height": height, "steps": steps}
-            if seed is not None:
-                user_params["seed"] = seed
-            if guidance_scale is not None:
-                user_params["guidance"] = guidance_scale
-
-            await ensure_model_cache(model=model)
-            params = resolve_generation_params(model, user_params)
-            request_data = {
-                "prompt": prompt,
-                "model": model,
-                **params,
-            }
-
-            if negative_prompt:
-                request_data["negative_prompt"] = negative_prompt
-            if quality:
-                request_data["quality"] = quality
-            if loras:
-                request_data["loras"] = loras
-
-            price_response = await client.calculate_price(
-                endpoint="images/generations/price",
-                json_data=request_data,
+            # Unset width, height and steps come from the model card (the SDK fills
+            # them), and an unset seed is random (-1), as on the job.
+            price = await client.quote(
+                lambda: client.sdk.images.generate_price(
+                    prompt=prompt,
+                    model=model,
+                    width=width,
+                    height=height,
+                    steps=steps,
+                    seed=seed,
+                    guidance=guidance_scale,
+                    negative_prompt=negative_prompt or None,
+                    quality=quality or None,
+                    loras=_loras(loras),
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -570,45 +576,28 @@ async def image_to_image_price(
                 )
 
             # Output size is optional here and the API prices the input image, so
-            # width/height go only when given; a guessed 512 is below some models' minimum.
+            # width/height go only when given; a guessed size is below some models'
+            # minimum. Steps and guidance come from the card.
             await ensure_model_cache(model=model)
             card = resolve_from_card(model, {"steps": steps, "guidance": guidance_scale})
-            form_data = {
-                "prompt": prompt,
-                "model": model,
-                **{key: str(value) for key, value in card.items()},
-                "seed": str(seed if seed is not None else -1),
-            }
-            if width is not None:
-                form_data["width"] = str(width)
-            if height is not None:
-                form_data["height"] = str(height)
-            if negative_prompt:
-                form_data["negative_prompt"] = negative_prompt
-            if quality:
-                form_data["quality"] = quality
-            if loras:
-                form_data.update(_lora_form_fields(loras))
-
-            files = None
-            if images:
-                files = []
-                for item in images:
-                    files.append(
-                        ("images[]", (await prepare_image_upload_async(item, "images"))[1])
-                    )
-                    check_upload_budget(files)
-            elif image:
-                field_name, file_tuple = await prepare_image_upload_async(image, "image")
-                files = [(field_name, file_tuple)]
-
-            price_response = await client.calculate_price(
-                endpoint="images/edits/price",
-                data=form_data,
-                files=files,
+            sources = await _edit_sources(image, images)
+            price = await client.quote(
+                lambda: client.sdk.images.transform_price(
+                    prompt=prompt,
+                    model=model,
+                    steps=card.get("steps"),
+                    seed=seed if seed is not None else -1,
+                    guidance=card.get("guidance"),
+                    width=width,
+                    height=height,
+                    negative_prompt=negative_prompt or None,
+                    quality=quality or None,
+                    loras=_loras(loras),
+                    **sources,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid image format: {str(e)}"}
@@ -644,19 +633,14 @@ async def image_to_text_price(
     try:
         client = get_client()
         async with client:
-            form_data = {"model": model}
-
-            files = await _image_or_size(image, width, height, form_data)
-            if language:
-                form_data["language"] = language
-
-            price_response = await client.calculate_price(
-                endpoint="images/ocr/price",
-                data=form_data,
-                files=files,
+            source = await _image_or_size(image, width, height)
+            price = await client.quote(
+                lambda: client.sdk.ocr.extract_price(
+                    model=model, language=language or None, **source
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid input: {str(e)}"}
@@ -756,19 +740,12 @@ async def image_remove_background_price(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "model": model,
-            }
-
-            files = await _image_or_size(image, width, height, form_data)
-
-            price_response = await client.calculate_price(
-                endpoint="images/background-removals/price",
-                data=form_data,
-                files=files,
+            source = await _image_or_size(image, width, height)
+            price = await client.quote(
+                lambda: client.sdk.images.remove_background_price(model=model, **source),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid input: {str(e)}"}
@@ -868,19 +845,12 @@ async def image_upscale_price(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "model": model,
-            }
-
-            files = await _image_or_size(image, width, height, form_data)
-
-            price_response = await client.calculate_price(
-                endpoint="images/upscales/price",
-                data=form_data,
-                files=files,
+            source = await _image_or_size(image, width, height)
+            price = await client.quote(
+                lambda: client.sdk.images.upscale_price(model=model, **source),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid input: {str(e)}"}

@@ -18,6 +18,7 @@ from deapi_mcp.middleware import (
     models_by_tool,
 )
 from deapi_mcp.schemas import ModelInfo, ToolResult
+from tests.golden_harness import fake_deapi
 
 
 def b64(mime: str, raw: bytes) -> str:
@@ -192,12 +193,12 @@ class TestImageToVideoPriceRefCounts:
     async def test_counts_are_forwarded(self):
         from deapi_mcp.tools.video import image_to_video_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             await image_to_video_price(
                 model=MINIMAX.slug, ref_images_count=3, ref_videos_count=1, ref_audios_count=2
             )
 
-        body = client.calculate_price.call_args.kwargs["json_data"]
+        body = api.fields("videos/animations/price")
         assert body["ref_images_count"] == 3
         assert body["ref_videos_count"] == 1
         assert body["ref_audios_count"] == 2
@@ -205,10 +206,10 @@ class TestImageToVideoPriceRefCounts:
     async def test_counts_left_out_when_unset_or_zero(self):
         from deapi_mcp.tools.video import image_to_video_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             await image_to_video_price(model=LTX25.slug, ref_images_count=0)
 
-        body = client.calculate_price.call_args.kwargs["json_data"]
+        body = api.fields("videos/animations/price")
         assert not any(key.startswith("ref_") for key in body)
 
 
@@ -305,15 +306,13 @@ class TestVideoDescriptionPrice:
     async def test_duration_with_platform(self):
         from deapi_mcp.tools.video import video_description_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             result = await video_description_price(
                 model=MARLIN.slug, duration_seconds=600, platform="tiktok", preset="fast"
             )
 
-        assert result == {"success": True, "price": {"price": 0.25}}
-        kwargs = client.calculate_price.call_args.kwargs
-        assert kwargs["endpoint"] == "videos/descriptions/price"
-        assert kwargs["data"] == {
+        assert result == {"success": True, "price": {"price": 0.0123, "is_estimated": False}}
+        assert api.last("videos/descriptions/price")["form"] == {
             "model": "Marlin_2B",
             "preset": "fast",
             "duration_seconds": "600",
@@ -323,20 +322,19 @@ class TestVideoDescriptionPrice:
     async def test_url_source(self):
         from deapi_mcp.tools.video import video_description_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             await video_description_price(model=MARLIN.slug, video_url="https://youtu.be/x")
 
-        kwargs = client.calculate_price.call_args.kwargs
-        assert kwargs["data"]["video_url"] == "https://youtu.be/x"
-        assert kwargs["files"] is None
+        assert api.fields("videos/descriptions/price")["video_url"] == "https://youtu.be/x"
+        assert api.files("videos/descriptions/price") == []
 
     async def test_file_source(self):
         from deapi_mcp.tools.video import video_description_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             await video_description_price(model=MARLIN.slug, video_file=VID)
 
-        assert list(client.calculate_price.call_args.kwargs["files"]) == ["video_file"]
+        assert [f["field"] for f in api.files("videos/descriptions/price")] == ["video_file"]
 
     @pytest.mark.parametrize(
         "kwargs,needle",

@@ -259,18 +259,16 @@ class TestTranscriptionParameters:
         assert "include_metadata" not in sent
 
     @pytest.mark.asyncio
-    async def test_platform_priced_with_duration(self):
+    async def test_platform_priced_with_duration(self, fake_api):
         """platform carries up to a ~9x multiplier and is valid with duration only."""
-        client = make_client()
-        with patch("deapi_mcp.tools.audio.get_client", return_value=client):
-            from deapi_mcp.tools.audio import video_url_transcription_price
+        from deapi_mcp.tools.audio import video_url_transcription_price
 
-            result = await video_url_transcription_price(
-                include_ts=True, duration_seconds=240, platform="tiktok"
-            )
+        result = await video_url_transcription_price(
+            include_ts=True, duration_seconds=240, platform="tiktok"
+        )
 
         assert result["success"] is True
-        assert client.calculate_price.call_args.kwargs["data"]["platform"] == "tiktok"
+        assert fake_api.fields("audio/transcriptions/price")["platform"] == "tiktok"
 
     @pytest.mark.asyncio
     async def test_platform_rejected_alongside_url(self):
@@ -564,11 +562,10 @@ class TestTtsLanguagesAndVoices:
         assert d["voice"] == "pf_ala"
 
     @pytest.mark.asyncio
-    async def test_text_to_audio_price_uses_card_defaults_when_unset(self):
+    async def test_text_to_audio_price_uses_card_defaults_when_unset(self, fake_api):
         """Kokoro emits mp3 only; the old hardcoded 'flac' default was a guaranteed 422."""
         from deapi_mcp.tools import audio
 
-        client = make_client()
         card = make_tts_card(
             "Kokoro",
             [
@@ -581,14 +578,13 @@ class TestTtsLanguagesAndVoices:
             defaults={"lang": "en-us", "voice": "af_alloy", "format": "mp3"},
         )
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=client),
             patch("deapi_mcp.tools.audio.get_cached_model", return_value=card),
             patch("deapi_mcp.tools.audio.get_model_defaults", return_value=card.info["defaults"]),
             patch("deapi_mcp.tools.audio.get_model_features", return_value={}),
         ):
             await audio.text_to_audio_price(text="hi", model="Kokoro")
 
-        sent = client.calculate_price.call_args.kwargs["json_data"]
+        sent = fake_api.fields("audio/speech/price")
         assert sent["format"] == "mp3"
         assert sent["lang"] == "en-us"
         assert sent["voice"] == "af_alloy"

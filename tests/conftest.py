@@ -80,6 +80,19 @@ def auth_headers(app_client):
 
 
 @pytest.fixture
+def fake_api():
+    """A fake deAPI on the HTTP layer (tests/golden_harness.py), with a caller's key set.
+
+    The tools run for real against it: read what they sent with ``fake_api.fields(path)``
+    and ``fake_api.files(path)``. Its catalogue is the recorded real one.
+    """
+    from tests.golden_harness import fake_deapi
+
+    with fake_deapi("tok-fake-api") as api:
+        yield api
+
+
+@pytest.fixture
 def mock_deapi_client():
     """Mock DeapiClient for testing."""
     client = AsyncMock()

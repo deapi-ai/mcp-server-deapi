@@ -343,17 +343,6 @@ def prepare_audio_upload(
     return field_name, (filename, file_obj, mime_type)
 
 
-def form_bool(value: bool) -> str:
-    r"""Render a boolean for a multipart/form-data field.
-
-    A form field is always a string, and the API's form validation accepts only
-    ``"0"``/``"1"`` for most boolean fields — so ``"true"`` fails it with a 422
-    (``enhance_prompt`` on the image endpoints). Some fields are laxer but also
-    take ``"1"``/``"0"``, which makes this the one spelling every field accepts.
-    """
-    return "1" if value else "0"
-
-
 def is_url(value: str) -> bool:
     """Check if the given string is a URL."""
     return value.startswith(("http://", "https://"))
@@ -776,3 +765,19 @@ def check_upload_budget(files: Sequence[Tuple[str, Tuple[str, Any, str]]]) -> No
             f"The media inputs add up to more than {limit // (1024 * 1024)} MB, "
             "this server's limit for one call; send fewer or smaller files."
         )
+
+
+def sdk_file(upload: Tuple[str, Tuple[str, Any, str]]) -> io.BytesIO:
+    """A prepared upload as the deAPI SDK takes a file: a binary file object with a name.
+
+    ``upload`` is what the ``prepare_*_upload*`` helpers return. The SDK reads the content
+    and the file name from the object, and takes the content type from the name's
+    extension, which these helpers always set to match the content.
+    """
+    # TODO(sdk): FileInput takes no (filename, content, content_type) tuple, so the content
+    # type cannot be passed as detected; the name carries it.
+    filename, body, _mime = upload[1]
+    data = body.getvalue() if isinstance(body, io.BytesIO) else bytes(body)
+    named = io.BytesIO(data)
+    named.name = filename
+    return named

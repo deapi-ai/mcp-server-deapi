@@ -244,29 +244,23 @@ class TestImageToTextBugFix:
 
 
 class TestTextToAudioPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint_and_params(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint_and_params(self, fake_api):
+        from deapi_mcp.tools.audio import text_to_audio_price
 
-        with patch("deapi_mcp.tools.audio.get_client", return_value=mock_client):
-            from deapi_mcp.tools.audio import text_to_audio_price
-
-            result = await text_to_audio_price(
-                text="Hello world",
-                model="Kokoro",
-                voice="af_sky",
-                lang="en-us",
-                speed=1.0,
-                audio_format="flac",
-                sample_rate=24000,
-            )
+        result = await text_to_audio_price(
+            text="Hello world",
+            model="Kokoro",
+            voice="af_sky",
+            lang="en-us",
+            speed=1.0,
+            audio_format="flac",
+            sample_rate=24000,
+        )
 
         assert result["success"] is True
         assert "price" in result
 
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "audio/speech/price"
-        json_data = call_kwargs["json_data"]
+        json_data = fake_api.fields("audio/speech/price")
         assert json_data["text"] == "Hello world"
         assert json_data["model"] == "Kokoro"
         assert json_data["voice"] == "af_sky"
@@ -462,53 +456,38 @@ class TestVideoUpscale:
 
 
 class TestVideoUpscalePrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.video import video_upscale_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import video_upscale_price
-
-            result = await video_upscale_price(model="test", width=640, height=360, duration=5)
+        result = await video_upscale_price(model="test", width=640, height=360, duration=5)
 
         assert result["success"] is True
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/upscales/price"
+        assert fake_api.calls("videos/upscales/price")
 
-    @pytest.mark.asyncio
-    async def test_optional_dimensions(self):
-        mock_client = make_mock_client()
+    async def test_optional_dimensions(self, fake_api):
+        from deapi_mcp.tools.video import video_upscale_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import video_upscale_price
+        # Without a video the API needs size and length: refuse early
+        result = await video_upscale_price(model="test", width=3840, height=2160)
+        assert result["success"] is False
+        assert "width, height and duration" in result["error"]
+        assert not fake_api.calls("videos/upscales/price")
 
-            # Without a video the API needs size and length: refuse early
-            result = await video_upscale_price(model="test", width=3840, height=2160)
-            assert result["success"] is False
-            assert "width, height and duration" in result["error"]
-            mock_client.calculate_price.assert_not_called()
+        # With dimensions and duration
+        await video_upscale_price(model="test", width=3840, height=2160, duration=4)
+        sent = fake_api.fields("videos/upscales/price")
+        assert (sent["width"], sent["height"], sent["duration"]) == (3840, 2160, 4)
 
-            # With dimensions and duration
-            await video_upscale_price(model="test", width=3840, height=2160, duration=4)
-            form_data = mock_client.calculate_price.call_args.kwargs["data"]
-            assert form_data["width"] == "3840"
-            assert form_data["height"] == "2160"
-            assert form_data["duration"] == "4"
+    async def test_scale_and_duration_forwarded(self, fake_api):
+        from deapi_mcp.tools.video import video_upscale_price
 
-    @pytest.mark.asyncio
-    async def test_scale_and_duration_forwarded(self):
-        mock_client = make_mock_client()
+        await video_upscale_price(
+            model="RealESRGAN", width=1920, height=1080, scale=4, duration=12.5
+        )
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import video_upscale_price
-
-            await video_upscale_price(
-                model="RealESRGAN", width=1920, height=1080, scale=4, duration=12.5
-            )
-
-        form_data = mock_client.calculate_price.call_args.kwargs["data"]
-        assert form_data["scale"] == "4"
-        assert form_data["duration"] == "12.5"
+        sent = fake_api.fields("videos/upscales/price")
+        assert sent["scale"] == 4
+        assert sent["duration"] == 12.5
 
 
 # =============================================================================
@@ -848,46 +827,34 @@ class TestTextToMusic:
 
 
 class TestTextToMusicPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint_and_form_data(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint_and_fields(self, fake_api):
+        from deapi_mcp.tools.audio import text_to_music_price
 
-        with patch("deapi_mcp.tools.audio.get_client", return_value=mock_client):
-            from deapi_mcp.tools.audio import text_to_music_price
-
-            result = await text_to_music_price(
-                model="test-music-model",
-                duration=60,
-                inference_steps=32,
-            )
+        result = await text_to_music_price(
+            model="test-music-model",
+            duration=60,
+            inference_steps=32,
+        )
 
         assert result["success"] is True
         assert "price" in result
 
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "audio/music/price"
-        form_data = call_kwargs["data"]
-        assert form_data["model"] == "test-music-model"
-        assert form_data["duration"] == "60"
-        assert form_data["inference_steps"] == "32"
+        sent = fake_api.fields("audio/music/price")
+        assert sent == {"model": "test-music-model", "duration": 60, "inference_steps": 32}
 
-    @pytest.mark.asyncio
-    async def test_optional_params(self):
-        mock_client = make_mock_client()
+    async def test_optional_params(self, fake_api):
+        from deapi_mcp.tools.audio import text_to_music_price
 
-        with patch("deapi_mcp.tools.audio.get_client", return_value=mock_client):
-            from deapi_mcp.tools.audio import text_to_music_price
+        # Both are required by the API; with no card to fix steps, ask for them
+        result = await text_to_music_price(model="test", duration=30)
+        assert result["success"] is False
+        assert "inference_steps" in result["error"]
+        assert not fake_api.calls("audio/music/price")
 
-            # Both are required by the API; with no card to fix steps, ask for them
-            result = await text_to_music_price(model="test", duration=30)
-            assert result["success"] is False
-            assert "inference_steps" in result["error"]
-            mock_client.calculate_price.assert_not_called()
-
-            await text_to_music_price(model="test", duration=30, inference_steps=8)
-            form_data = mock_client.calculate_price.call_args.kwargs["data"]
-            assert form_data["duration"] == "30"
-            assert form_data["inference_steps"] == "8"
+        await text_to_music_price(model="test", duration=30, inference_steps=8)
+        sent = fake_api.fields("audio/music/price")
+        assert sent["duration"] == 30
+        assert sent["inference_steps"] == 8
 
 
 # =============================================================================
@@ -1059,43 +1026,33 @@ class TestAudioToVideo:
 
 
 class TestAudioToVideoPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import audio_to_video_price
-
-            result = await audio_to_video_price(
-                model="test-model",
-                width=768,
-                height=512,
-                frames=120,
-                steps=20,
-                fps=30,
-            )
+        result = await audio_to_video_price(
+            model="test-model",
+            width=768,
+            height=512,
+            frames=120,
+            steps=20,
+            fps=30,
+        )
 
         assert result["success"] is True
         assert "price" in result
 
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/audio-syncs/price"
-        json_data = call_kwargs["json_data"]
+        json_data = fake_api.fields("videos/audio-syncs/price")
         assert json_data["model"] == "test-model"
         assert json_data["width"] == 768
         assert json_data["height"] == 512
         assert json_data["frames"] == 120
 
-    @pytest.mark.asyncio
-    async def test_seed_and_guidance_excluded(self):
-        mock_client = make_mock_client()
+    async def test_seed_and_guidance_excluded(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import audio_to_video_price
+        await audio_to_video_price(model="test", width=512, height=512, frames=60)
 
-            await audio_to_video_price(model="test", width=512, height=512, frames=60)
-
-        json_data = mock_client.calculate_price.call_args.kwargs["json_data"]
+        json_data = fake_api.fields("videos/audio-syncs/price")
         assert "seed" not in json_data
         assert "guidance" not in json_data
 

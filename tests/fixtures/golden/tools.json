@@ -72,7 +72,6 @@
      "frames": 120,
      "height": 768,
      "model": "Ltx2_3_22B_Dist_INT8",
-     "steps": 4,
      "width": 768
     },
     "method": "POST",
@@ -139,9 +138,9 @@
  "audio_transcription_price": {
   "requests": [
    {
-    "form": {
-     "duration_seconds": "90",
-     "include_ts": "0",
+    "json": {
+     "duration_seconds": 90,
+     "include_ts": false,
      "lang": "en",
      "model": "WhisperLargeV3Ct2"
     },
@@ -298,9 +297,9 @@
  "audio_url_transcription_price": {
   "requests": [
    {
-    "form": {
-     "include_metadata": "1",
-     "include_ts": "0",
+    "json": {
+     "include_metadata": true,
+     "include_ts": false,
      "model": "WhisperLargeV3Ct2",
      "source_url": "https://example.com/a.mp3"
     },
@@ -3715,10 +3714,10 @@
  "image_to_text_price": {
   "requests": [
    {
-    "form": {
-     "height": "600",
+    "json": {
+     "height": 600,
      "model": "LightOnOcr_3_4B_Q8",
-     "width": "800"
+     "width": 800
     },
     "method": "POST",
     "path": "images/ocr/price"
@@ -3805,7 +3804,6 @@
      "frames": 97,
      "height": 768,
      "model": "Ltx2_3_22B_Dist_INT8",
-     "steps": 4,
      "width": 768
     },
     "method": "POST",
@@ -3860,10 +3858,10 @@
  "image_upscale_price": {
   "requests": [
    {
-    "form": {
-     "height": "512",
+    "json": {
+     "height": 512,
      "model": "RealESRGAN_x4",
-     "width": "512"
+     "width": 512
     },
     "method": "POST",
     "path": "images/upscales/price"
@@ -4326,7 +4324,6 @@
    },
    {
     "json": {
-     "guidance": 0,
      "height": 768,
      "model": "Flux1schnell",
      "prompt": "a red fox",
@@ -4401,9 +4398,11 @@
     }
    },
    {
-    "form": {
-     "duration": "30",
-     "inference_steps": "8",
+    "json": {
+     "duration": 30,
+     "format": "mp3",
+     "guidance_scale": 1,
+     "inference_steps": 8,
      "model": "AceStep_1_5_XL_Turbo_INT8"
     },
     "method": "POST",
@@ -4477,7 +4476,6 @@
      "frames": 120,
      "height": 768,
      "model": "Ltx2_3_22B_Dist_INT8",
-     "steps": 4,
      "width": 768
     },
     "method": "POST",
@@ -4654,9 +4652,9 @@
  "video_file_transcription_price": {
   "requests": [
    {
-    "form": {
-     "duration_seconds": "30",
-     "include_ts": "0",
+    "json": {
+     "duration_seconds": 30,
+     "include_ts": false,
      "model": "WhisperLargeV3Ct2"
     },
     "method": "POST",
@@ -4773,12 +4771,12 @@
     }
    },
    {
-    "form": {
-     "duration": "5",
-     "height": "360",
+    "json": {
+     "duration": 5,
+     "height": 360,
      "model": "FlashVSR_Tiny",
-     "scale": "2",
-     "width": "640"
+     "scale": 2,
+     "width": 640
     },
     "method": "POST",
     "path": "videos/upscales/price"
@@ -4837,9 +4835,9 @@
  "video_url_transcription_price": {
   "requests": [
    {
-    "form": {
-     "duration_seconds": "60",
-     "include_ts": "0",
+    "json": {
+     "duration_seconds": 60,
+     "include_ts": false,
      "model": "WhisperLargeV3Ct2",
      "platform": "youtube"
     },

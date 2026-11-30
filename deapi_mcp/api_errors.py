@@ -20,6 +20,7 @@ from deapi_sdk import (
     PermissionDeniedError,
     RateLimitError,
     ValidationError,
+    format_error_detail,
 )
 
 from .observability import note_api_error
@@ -101,20 +102,13 @@ def _base_message(exc: DeapiError, body: Optional[Dict[str, Any]]) -> str:
 
 
 def _with_field_errors(message: str, exc: ValidationError) -> str:
-    """Every field the API refused, not just the first.
+    """Every field the API refused, not just the first (the SDK's ``format_error_detail``).
 
     The API's own 422 summary only repeats the first field error ("... (and 1 more
     error)"), and some endpoints answer "The given data was invalid.", leaving the
     actual cause in `errors`. The caller can only fix what it is told.
     """
-    details = [
-        f"{field}: {msg}" if field != "_" else msg
-        for field, msgs in exc.errors.items()
-        for msg in msgs
-    ]
-    if not details or len(details) == 1 and details[0].endswith(message):
-        return message
-    return f"{message} [{'; '.join(details)}]"
+    return format_error_detail(message, exc.errors)
 
 
 def _rate_limited(message: str, retry_after: float, write: bool) -> str:

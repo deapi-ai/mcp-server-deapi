@@ -158,6 +158,31 @@ class FakeDeapi:
             return httpx.Response(status, json=body, headers=headers)
         return self._answer(request.method, path, query)
 
+    # -- reading what was sent (for tests) --------------------------------------------------
+
+    def calls(self, path: str) -> List[Dict[str, Any]]:
+        """Every recorded request to ``path`` (relative to ``/api/v2/``)."""
+        return [r for r in self.requests if r["path"] == path]
+
+    def last(self, path: str) -> Dict[str, Any]:
+        found = self.calls(path)
+        assert found, f"nothing was sent to {path}; sent: {[r['path'] for r in self.requests]}"
+        return found[-1]
+
+    def fields(self, path: str) -> Dict[str, Any]:
+        """The body fields of the last request to ``path``, whatever its encoding."""
+        record = self.last(path)
+        for kind in ("json", "form", "multipart"):
+            if kind in record:
+                body: Dict[str, Any] = record[kind]
+                return body
+        return {}
+
+    def files(self, path: str) -> List[Dict[str, Any]]:
+        """The file parts of the last request to ``path``."""
+        files: List[Dict[str, Any]] = self.last(path).get("files", [])
+        return files
+
     # -- answers ---------------------------------------------------------------------------
 
     def _answer(self, method: str, path: str, query: Dict[str, Any]) -> httpx.Response:

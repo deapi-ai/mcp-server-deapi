@@ -2,6 +2,7 @@
 
 from typing import Annotated, Any, List, Literal, Optional
 
+from deapi_sdk import form_bool
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
@@ -10,15 +11,13 @@ from ..polling_manager import PollingManager
 from ..utils import (
     MAX_MEDIA_INPUTS,
     check_upload_budget,
-    form_bool,
     prepare_audio_upload_async,
     prepare_image_upload_async,
     prepare_video_upload_async,
+    sdk_file,
 )
 from ._price_helpers import (
-    feature_enabled,
     resolve_from_card,
-    resolve_generation_params,
     resolve_upscale_factor,
 )
 from ._responses import build_job_response, build_price_response, input_error_response
@@ -421,41 +420,24 @@ async def image_to_video_price(
     try:
         client = get_client()
         async with client:
-            await ensure_model_cache(model=model)
-            params = resolve_generation_params(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "steps": steps,
-                    "fps": fps,
-                },
+            # Unset width, height, frames, fps and steps come from the model card (the
+            # SDK fills them). Guidance is only priced on a model that turns it on, and
+            # every current card has it off, so it is not sent.
+            price = await client.quote(
+                lambda: client.sdk.video.animate_price(
+                    model=model,
+                    width=width,
+                    height=height,
+                    frames=frames,
+                    fps=fps,
+                    steps=steps,
+                    ref_images_count=ref_images_count or None,
+                    ref_videos_count=ref_videos_count or None,
+                    ref_audios_count=ref_audios_count or None,
+                ),
+                model=model,
             )
-            request_data = {
-                "model": model,
-                **params,
-            }
-            # seed not required for video price calc
-            request_data.pop("seed", None)
-            # Guidance is only required (and priced) on a model that turns it on;
-            # every current card has it off, where the API drops it anyway.
-            if not feature_enabled(model, "supports_guidance"):
-                request_data.pop("guidance", None)
-            for key, count in (
-                ("ref_images_count", ref_images_count),
-                ("ref_videos_count", ref_videos_count),
-                ("ref_audios_count", ref_audios_count),
-            ):
-                if count:
-                    request_data[key] = count
-
-            price_response = await client.calculate_price(
-                endpoint="videos/animations/price",
-                json_data=request_data,
-            )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -499,33 +481,25 @@ async def text_to_video_price(
         client = get_client()
         async with client:
             await ensure_model_cache(model=model)
-            params = resolve_generation_params(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "steps": steps,
-                    "fps": fps,
-                },
-            )
             request_data = {
                 "model": model,
-                **params,
+                **resolve_from_card(
+                    model,
+                    {
+                        "width": width,
+                        "height": height,
+                        "frames": frames,
+                        "steps": steps,
+                        "fps": fps,
+                    },
+                ),
             }
-            # seed not required for video price calc
-            request_data.pop("seed", None)
-            # Guidance is only required (and priced) on a model that turns it on;
-            # every current card has it off, where the API drops it anyway.
-            if not feature_enabled(model, "supports_guidance"):
-                request_data.pop("guidance", None)
-
+            # TODO(sdk): video.generate_price() requires a prompt, which the quote does not
+            # take (this tool has none to send); quote through the raw path until it is optional.
             price_response = await client.calculate_price(
-                endpoint="videos/generations/price",
-                json_data=request_data,
+                endpoint="videos/generations/price", json_data=request_data
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price_response.get("data") or {})
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -727,32 +701,15 @@ async def audio_to_video_price(
     try:
         client = get_client()
         async with client:
-            await ensure_model_cache(model=model)
-            params = resolve_generation_params(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "steps": steps,
-                    "fps": fps,
-                },
+            # Unset width, height, frames, fps and steps come from the model card (the
+            # SDK fills them); guidance is not priced on any current model.
+            price = await client.quote(
+                lambda: client.sdk.video.generate_from_audio_price(
+                    model=model, width=width, height=height, frames=frames, fps=fps, steps=steps
+                ),
+                model=model,
             )
-            request_data = {
-                "model": model,
-                **params,
-            }
-            # seed is not part of the quote; guidance only on a model that turns it on.
-            request_data.pop("seed", None)
-            if not feature_enabled(model, "supports_guidance"):
-                request_data.pop("guidance", None)
-
-            price_response = await client.calculate_price(
-                endpoint="videos/audio-syncs/price",
-                json_data=request_data,
-            )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -934,30 +891,26 @@ async def video_description_price(
     try:
         client = get_client()
         async with client:
-            form_data = {"model": model}
-            if preset:
-                form_data["preset"] = preset
-            if include_metadata is not None:
-                form_data["include_metadata"] = form_bool(include_metadata)
-
-            files = None
+            # One source is quoted: the URL, else the file, else the length (with the
+            # platform, which the API takes only with a length).
+            source: dict[str, Any]
             if video_url:
-                form_data["video_url"] = video_url
+                source = {"video_url": video_url}
             elif video_file:
-                field_name, file_tuple = await prepare_video_upload_async(video_file, "video_file")
-                files = {field_name: file_tuple}
+                upload = await prepare_video_upload_async(video_file, "video_file")
+                source = {"video_file": sdk_file(upload)}
             else:
-                form_data["duration_seconds"] = str(duration_seconds)
-                if platform:
-                    form_data["platform"] = platform
-
-            price_response = await client.calculate_price(
-                endpoint="videos/descriptions/price",
-                data=form_data,
-                files=files,
+                source = {"duration_seconds": duration_seconds, "platform": platform or None}
+            price = await client.quote(
+                lambda: client.sdk.video.describe_price(
+                    model=model,
+                    preset=preset or None,
+                    include_metadata=include_metadata,
+                    **source,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid video format: {str(e)}"}
@@ -1100,30 +1053,16 @@ async def video_upscale_price(
             if error:
                 return input_error_response(error)
 
-            form_data = {
-                "model": model,
-            }
-            files = None
+            source: dict[str, Any] = {"width": width, "height": height}
             if video:
-                field_name, file_tuple = await prepare_video_upload_async(video, "video")
-                files = {field_name: file_tuple}
-
-            if width is not None:
-                form_data["width"] = str(width)
-            if height is not None:
-                form_data["height"] = str(height)
-            if scale is not None:
-                form_data["scale"] = str(scale)
-            if duration is not None:
-                form_data["duration"] = str(duration)
-
-            price_response = await client.calculate_price(
-                endpoint="videos/upscales/price",
-                data=form_data,
-                files=files,
+                source = {"video": sdk_file(await prepare_video_upload_async(video, "video"))}
+            price = await client.quote(
+                lambda: client.sdk.video.upscale_price(
+                    model=model, scale=scale, duration=duration, **source
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid video format: {str(e)}"}

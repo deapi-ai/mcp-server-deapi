@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import httpx
 import pydantic
-from deapi_sdk import AsyncDeapiClient, ModelCardCache
+from deapi_sdk import AsyncDeapiClient, ModelCardCache, webhook_fields
 from deapi_sdk import DeapiError as SdkError
 from deapi_sdk import NetworkError as SdkNetworkError
 
@@ -86,26 +86,15 @@ def webhook_payload_fields(
 ) -> Dict[str, str]:
     """Return the webhook fields to add to a job payload, checked locally.
 
-    Only the rules that are not limits are checked here: a secret needs a URL,
-    and the URL must be https. Lengths are the API's to set and may change, so
-    a URL or secret of the wrong length is sent, and the API's 422 says why.
-
-    Returns an empty dict when neither value is given.
+    The SDK's ``webhook_fields`` checks the rules that are not limits (a secret needs a
+    URL, the URL must be https); lengths are the API's to set, so a URL or secret of the
+    wrong length is sent and the API's 422 says why. A broken rule is reported like the
+    API's own 422, before any file is uploaded. Returns an empty dict when neither is given.
     """
-    if not webhook_url and not webhook_secret:
-        return {}
-
-    if webhook_secret and not webhook_url:
-        raise DeapiRequestError("webhook_secret requires webhook_url")
-
-    assert webhook_url  # both early exits above leave a non-empty URL here
-    if not webhook_url.lower().startswith("https://"):
-        raise DeapiRequestError("webhook_url must use https")
-
-    fields = {"webhook_url": webhook_url}
-    if webhook_secret:
-        fields["webhook_secret"] = webhook_secret
-    return fields
+    try:
+        return webhook_fields(webhook_url, webhook_secret)
+    except ValueError as exc:
+        raise DeapiRequestError(str(exc)) from exc
 
 
 # One shared httpx.AsyncClient (connection pool) for the whole process, injected
@@ -172,19 +161,15 @@ class DeapiClient:
             raise RuntimeError("Client not initialized. Use async context manager.")
         return self._sdk
 
-    async def __aenter__(self) -> "DeapiClient":
-        """Build the SDK client for the caller's key.
-
-        Auth rides each request, so the shared pool is safe to reuse across users; the
-        pool is not ours, so closing this client leaves it open.
-        """
+    def _build_sdk(self, fill_model_defaults: bool) -> AsyncDeapiClient:
         try:
-            self._sdk = AsyncDeapiClient(
+            return AsyncDeapiClient(
                 api_key=self.api_token,
                 base_url=self.base_url,
                 timeout=settings.http_timeout,
                 max_retries=settings.max_retries,
                 api_version=self.api_version,
+                fill_model_defaults=fill_model_defaults,
                 max_retry_after=RATE_LIMIT_MAX_SLEEP,
                 post_rate_limit_retries=WRITE_MAX_RETRIES,
                 http_client=_shared_http_client(),
@@ -194,6 +179,14 @@ class DeapiClient:
         except ValueError as exc:
             # An empty key: nothing to send, so not an error from the API.
             raise DeapiRequestError(str(exc)) from exc
+
+    async def __aenter__(self) -> "DeapiClient":
+        """Build the SDK client for the caller's key.
+
+        Auth rides each request, so the shared pool is safe to reuse across users; the
+        pool is not ours, so closing this client leaves it open.
+        """
+        self._sdk = self._build_sdk(fill_model_defaults=True)
         return self
 
     async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
