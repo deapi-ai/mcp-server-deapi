@@ -356,7 +356,8 @@ async def test_a_rate_limit_while_polling_hands_back_the_running_job(api, sleeps
     assert f"check_job_status(job_id='{JOB_ID}'" in result["message"]
     assert "Do not submit the job again" in result["message"]
     assert recorder.count("POST") == 1  # the job is never submitted twice
-    assert recorder.count("GET") == settings.max_retries + 1
+    # 20 s is past the 5 s this server waits, so the status read is not retried.
+    assert recorder.count("GET") == 1
 
 
 async def test_a_rate_limit_after_progress_keeps_the_last_status(api, sleeps):

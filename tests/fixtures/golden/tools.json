@@ -584,6 +584,32 @@
    "success": false
   }
  },
+ "error_429_job_status": {
+  "requests": [
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "done": false,
+   "job_id": "job-1",
+   "message": "The job was submitted, but deAPI rate-limited the status check, so this call stopped waiting. Rate limited: try again in 20 s. Then call check_job_status(job_id='job-1', wait_seconds=45) to wait for it; repeat until done is true. Do not submit the job again: it is already paid for.",
+   "rate_limited": true,
+   "retry_after": 20,
+   "status": "processing",
+   "success": true
+  }
+ },
  "error_429_read": {
   "requests": [
    {

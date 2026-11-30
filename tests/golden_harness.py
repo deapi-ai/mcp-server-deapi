@@ -745,6 +745,17 @@ SCENARIOS: List[Scenario] = [
         },
     ),
     _s(
+        "error_429_job_status",
+        "text_to_embedding",
+        input="one",
+        errors={
+            "GET jobs/job-1": [
+                (429, {"message": "Too Many Attempts."}, {"Retry-After": "20"}),
+            ]
+            * 4
+        },
+    ),
+    _s(
         "error_404_web",
         "web_search",
         query="deapi",
