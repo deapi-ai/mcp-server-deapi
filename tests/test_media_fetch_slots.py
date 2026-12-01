@@ -21,9 +21,9 @@ from deapi_mcp.utils import InputError, fetch_image_from_url
 
 @pytest.fixture(autouse=True)
 def fresh_slots():
-    u._caller_slots.clear()
+    u.reset_media_fetch_state()
     yield
-    u._caller_slots.clear()
+    u.reset_media_fetch_state()
 
 
 async def as_caller(token, coro):
@@ -195,3 +195,102 @@ async def test_a_slow_drip_holds_no_slot_of_another_caller(
     assert len(content) == 7
     assert time.monotonic() - started < 0.5
     await asyncio.gather(*drips, return_exceptions=True)
+
+
+# --- the process-wide ceiling ----------------------------------------------------------------
+
+
+async def test_the_process_ceiling_bounds_all_callers_together(monkeypatch, held):
+    monkeypatch.setattr(settings, "max_media_fetches", 2)
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 0.1)
+    hold = "https://media.example.com/hold"
+    busy = [
+        asyncio.create_task(as_caller(f"key-{i}", fetch_image_from_url(hold))) for i in range(2)
+    ]
+    await asyncio.sleep(0.01)
+    with pytest.raises(InputError, match="busy with media downloads"):
+        await as_caller("key-other", fetch_image_from_url("https://media.example.com/ok"))
+    held.set()
+    await asyncio.gather(*busy)
+    # free again once those finish
+    await as_caller("key-other", fetch_image_from_url("https://media.example.com/ok"))
+
+
+# --- host lookups on their own threads -------------------------------------------------------
+
+
+@pytest.fixture
+def blocking_resolver(monkeypatch):
+    """Lookups of hosts ending in ".stuck" block until the event is set; others answer."""
+    gate = threading.Event()
+    calls = []
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        calls.append(host)
+        if host.endswith(".stuck"):
+            gate.wait(10)
+        return [(2, 1, 6, "", ("93.184.216.34", port))]
+
+    monkeypatch.setattr(u, "_getaddrinfo", getaddrinfo)
+    yield gate, calls
+    gate.set()
+
+
+async def test_a_stuck_lookup_keeps_its_callers_slot_until_its_thread_returns(
+    monkeypatch, blocking_resolver
+):
+    gate, _ = blocking_resolver
+    monkeypatch.setattr(settings, "max_media_fetches_per_caller", 1)
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 0.1)
+    monkeypatch.setattr(settings, "media_fetch_timeout", 0.2)
+    monkeypatch.setattr(settings, "media_fetch_min_kbps", 0)
+
+    with pytest.raises(InputError):  # stopped by the deadline while the lookup still runs
+        await as_caller("key-a", fetch_image_from_url("https://host.stuck/a.png"))
+
+    current_deapi_token.set("key-a")
+    slot = u._caller_slots.slot()
+    # The lookup thread still runs, so key-a's only slot is still taken...
+    assert slot.semaphore.locked()
+    with pytest.raises(InputError, match="Too many media downloads"):
+        await fetch_image_from_url("https://host.stuck/b.png")
+
+    # ...until the thread returns.
+    gate.set()
+    for _ in range(50):
+        if not slot.semaphore.locked():
+            break
+        await asyncio.sleep(0.02)
+    assert not slot.semaphore.locked()
+
+
+async def test_busy_lookup_threads_give_the_busy_error(monkeypatch, blocking_resolver):
+    monkeypatch.setattr(settings, "media_dns_threads", 1)
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 0.2)
+    first = asyncio.create_task(
+        as_caller("key-a", fetch_image_from_url("https://host.stuck/a.png"))
+    )
+    await asyncio.sleep(0.05)
+    with pytest.raises(InputError, match="busy with media downloads"):
+        await as_caller("key-b", fetch_image_from_url("https://other.stuck/b.png"))
+    first.cancel()
+    await asyncio.gather(first, return_exceptions=True)
+
+
+async def test_stuck_media_lookups_leave_the_servers_own_lookups_alone(
+    monkeypatch, blocking_resolver
+):
+    monkeypatch.setattr(settings, "media_dns_threads", 2)
+    monkeypatch.setattr(settings, "max_media_fetches_per_caller", 4)
+    stuck = [
+        asyncio.create_task(as_caller(f"key-{i}", fetch_image_from_url(f"https://h{i}.stuck/")))
+        for i in range(4)
+    ]
+    await asyncio.sleep(0.05)
+    started = time.monotonic()
+    # The loop's default executor (the SDK's and the key check's lookups) is untouched.
+    await asyncio.get_running_loop().getaddrinfo("localhost", 80)
+    assert time.monotonic() - started < 2.0
+    for task in stuck:
+        task.cancel()
+    await asyncio.gather(*stuck, return_exceptions=True)

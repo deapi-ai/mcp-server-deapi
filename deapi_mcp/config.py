@@ -115,6 +115,16 @@ class Settings(BaseSettings):
     max_media_fetches_per_caller: int = Field(
         default=4, ge=1, description="Media URLs one caller fetches at once; a server limit"
     )
+    # Media fetches running at once in the whole process (all callers together), a ceiling
+    # above the per-caller limit; a fetch over it waits like one over its caller's limit.
+    max_media_fetches: int = Field(
+        default=64, ge=1, description="Media URLs fetched at once per process; a server limit"
+    )
+    # Threads that resolve the host names of media URLs. A pool of their own, so a slow name
+    # server holds up only media fetches, never the server's other lookups.
+    media_dns_threads: int = Field(
+        default=16, ge=1, description="Threads resolving media URL host names; a server limit"
+    )
     media_fetch_slot_wait: float = Field(
         default=10.0,
         gt=0,

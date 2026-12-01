@@ -336,6 +336,9 @@ DEAPI_MAX_VIDEO_FETCH_MB=50
 # slowest average speed (kB/s) a fetch may keep after its first 5 s
 DEAPI_MAX_MEDIA_FETCHES_PER_CALLER=4
 DEAPI_MEDIA_FETCH_SLOT_WAIT=10
+# Media fetches at once in the whole process, and the threads resolving media host names
+DEAPI_MAX_MEDIA_FETCHES=64
+DEAPI_MEDIA_DNS_THREADS=16
 DEAPI_MEDIA_FETCH_TIMEOUT=30
 DEAPI_MEDIA_FETCH_MIN_KBPS=32
 # Largest request body on /mcp, in MB (unset: DEAPI_MAX_UPLOAD_MB in base64 plus 10 MB)

@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import concurrent.futures
 import hashlib
 import hmac
 import io
@@ -10,9 +11,10 @@ import logging
 import re
 import secrets
 import socket
+import threading
 import weakref
 from collections import OrderedDict
-from typing import Any, Callable, Dict, Optional, Sequence, Tuple, cast
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, cast
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -468,30 +470,163 @@ class _CallerSlots:
 _caller_slots = _CallerSlots()
 
 
-async def _fetch_media(url: str, kind: str, timeout: float) -> Tuple[bytes, str]:
-    """Fetch one media file within its type's cap, its caller's slots and the time limits."""
-    slot = _caller_slots.slot()
-    slot.users += 1
-    try:
-        try:
-            async with asyncio.timeout(settings.media_fetch_slot_wait):
-                await slot.semaphore.acquire()
-        except TimeoutError:
-            raise InputError(TOO_MANY_FETCHES)
-        try:
-            floor = settings.media_fetch_min_kbps * 1024
-            return await safe_fetch(
-                url,
-                max_bytes=media_fetch_cap(kind),
-                timeout=timeout,
-                total_timeout=settings.media_fetch_timeout,
-                min_bytes_per_second=floor or None,
-                grace=MEDIA_FETCH_GRACE_SECONDS,
+MEDIA_BUSY = "The server is busy with media downloads; try again shortly."
+
+# Per event loop (an asyncio semaphore belongs to the loop it waits on): the process-wide
+# ceiling on media fetches, and the free threads of the media lookup pool.
+_process_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
+    weakref.WeakKeyDictionary()
+)
+_lookup_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
+    weakref.WeakKeyDictionary()
+)
+_lookup_pool: Optional[concurrent.futures.ThreadPoolExecutor] = None
+_lookup_pool_lock = threading.Lock()
+# What the lookup threads call; a test replaces it with a stub.
+_getaddrinfo = socket.getaddrinfo
+
+
+def _loop_semaphore(
+    table: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]", size: int
+) -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    semaphore = table.get(loop)
+    if semaphore is None:
+        semaphore = asyncio.Semaphore(size)
+        table[loop] = semaphore
+    return semaphore
+
+
+def _media_lookup_pool() -> concurrent.futures.ThreadPoolExecutor:
+    """The threads that resolve media hosts: a pool nothing else uses."""
+    global _lookup_pool
+    with _lookup_pool_lock:
+        if _lookup_pool is None:
+            _lookup_pool = concurrent.futures.ThreadPoolExecutor(
+                max_workers=settings.media_dns_threads, thread_name_prefix="media-dns"
             )
-        finally:
-            slot.semaphore.release()
+        return _lookup_pool
+
+
+def reset_media_fetch_state() -> None:
+    """Forget every slot table and the lookup pool (tests)."""
+    global _lookup_pool
+    _caller_slots.clear()
+    _process_slots.clear()
+    _lookup_slots.clear()
+    with _lookup_pool_lock:
+        if _lookup_pool is not None:
+            _lookup_pool.shutdown(wait=False, cancel_futures=True)
+        _lookup_pool = None
+
+
+def _call_on_loop(loop: asyncio.AbstractEventLoop, callback: Callable[[], None]) -> None:
+    """Run ``callback`` on ``loop`` from any thread (nothing to do once the loop is closed)."""
+    try:
+        loop.call_soon_threadsafe(callback)
+    except RuntimeError:
+        pass
+
+
+async def _acquire(semaphore: asyncio.Semaphore, busy: str) -> None:
+    try:
+        async with asyncio.timeout(settings.media_fetch_slot_wait):
+            await semaphore.acquire()
+    except TimeoutError:
+        raise InputError(busy)
+
+
+class _FetchLease:
+    """The slots one media fetch holds: its caller's and the process's.
+
+    Given back when the fetch ends, or, if a host lookup it started is still running in
+    its thread (the fetch was stopped meanwhile), when that thread returns: a caller can
+    never have more lookups running than slots.
+    """
+
+    def __init__(self, caller: _CallerSlot, process: asyncio.Semaphore) -> None:
+        self.loop = asyncio.get_running_loop()
+        self.caller = caller
+        self.process = process
+        self.lookups: List[concurrent.futures.Future[Any]] = []
+        self.waiting_for_lookup = False
+
+    def _give_back(self) -> None:
+        self.process.release()
+        self.caller.semaphore.release()
+        self.caller.users -= 1
+
+    def release(self) -> None:
+        running = [f for f in self.lookups if not f.done()]
+        if not running:
+            self._give_back()
+            return
+        left = [len(running)]
+        lock = threading.Lock()
+
+        def one_done(_: Any) -> None:
+            with lock:
+                left[0] -= 1
+                last = left[0] == 0
+            if last:
+                _call_on_loop(self.loop, self._give_back)
+
+        for future in running:
+            future.add_done_callback(one_done)
+
+    async def lookup(self, host: str, port: int) -> List[Any]:
+        """``getaddrinfo`` on the media lookup pool, waiting bounded for a free thread."""
+        loop = asyncio.get_running_loop()
+        threads = _loop_semaphore(_lookup_slots, settings.media_dns_threads)
+        # While this waits, a stop by the fetch's deadline reads as "busy", not as a bad URL.
+        self.waiting_for_lookup = True
+        await _acquire(threads, MEDIA_BUSY)
+        self.waiting_for_lookup = False
+        future = _media_lookup_pool().submit(
+            _getaddrinfo, host, port, 0, socket.SOCK_STREAM, socket.IPPROTO_TCP
+        )
+        # The thread is free again when the lookup returns, whatever became of this fetch.
+        future.add_done_callback(lambda _: _call_on_loop(loop, threads.release))
+        self.lookups.append(future)
+        infos: List[Any] = await asyncio.wrap_future(future)
+        return infos
+
+
+async def _fetch_media(url: str, kind: str, timeout: float) -> Tuple[bytes, str]:
+    """Fetch one media file within its type's cap, the slots and the time limits."""
+    caller = _caller_slots.slot()
+    caller.users += 1
+    try:
+        await _acquire(caller.semaphore, TOO_MANY_FETCHES)
+    except BaseException:
+        caller.users -= 1
+        raise
+    process = _loop_semaphore(_process_slots, settings.max_media_fetches)
+    try:
+        await _acquire(process, MEDIA_BUSY)
+    except BaseException:
+        caller.semaphore.release()
+        caller.users -= 1
+        raise
+    lease = _FetchLease(caller, process)
+    try:
+        floor = settings.media_fetch_min_kbps * 1024
+        return await safe_fetch(
+            url,
+            max_bytes=media_fetch_cap(kind),
+            timeout=timeout,
+            total_timeout=settings.media_fetch_timeout,
+            min_bytes_per_second=floor or None,
+            grace=MEDIA_FETCH_GRACE_SECONDS,
+            lookup=lease.lookup,
+        )
+    except InputError:
+        if lease.waiting_for_lookup:
+            # Stopped while every lookup thread was busy: the server is busy, not the URL bad.
+            raise InputError(MEDIA_BUSY)
+        raise
     finally:
-        slot.users -= 1
+        lease.release()
 
 
 def _ip_is_public(ip_str: str) -> bool:
@@ -519,11 +654,23 @@ def _ip_is_public(ip_str: str) -> bool:
     )
 
 
-async def _resolve_public_ip(host: str, port: int) -> str:
-    """Resolve host; require EVERY resolved address to be public; return one to pin."""
-    loop = asyncio.get_running_loop()
+Lookup = Callable[[str, int], Awaitable[List[Any]]]
+
+
+async def _resolve_public_ip(host: str, port: int, lookup: Optional[Lookup] = None) -> str:
+    """Resolve host; require EVERY resolved address to be public; return one to pin.
+
+    ``lookup`` resolves the name (default: the event loop's ``getaddrinfo``); media fetches
+    pass one that runs on their own thread pool.
+    """
     try:
-        infos = await loop.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+        if lookup is not None:
+            infos = await lookup(host, port)
+        else:
+            loop = asyncio.get_running_loop()
+            infos = await loop.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except InputError:
+        raise  # already worded (the lookup threads are busy)
     except (socket.gaierror, UnicodeError, ValueError):
         # A name the resolver cannot even encode (e.g. a label over 63 characters)
         raise InputError(_FETCH_GENERIC_ERROR)
@@ -546,6 +693,7 @@ async def safe_fetch(
     extra_headers: Optional[Dict[str, str]] = None,
     min_bytes_per_second: Optional[float] = None,
     grace: float = 5.0,
+    lookup: Optional[Lookup] = None,
 ) -> Tuple[bytes, str]:
     """Fetch an http(s) URL with SSRF protections; return (body, content_type).
 
@@ -589,6 +737,7 @@ async def safe_fetch(
                 accept=accept,
                 extra_headers=extra_headers,
                 on_progress=progress,
+                lookup=lookup,
             )
     except TimeoutError:
         raise InputError(_FETCH_GENERIC_ERROR)
@@ -631,6 +780,7 @@ async def _safe_fetch(
     accept: str,
     extra_headers: Optional[Dict[str, str]],
     on_progress: Optional[Callable[[int], None]] = None,
+    lookup: Optional[Lookup] = None,
 ) -> Tuple[bytes, str]:
     current = url
     # trust_env=False: no proxy from the environment, so the pinned address is what we reach
@@ -639,7 +789,7 @@ async def _safe_fetch(
     ) as client:
         for _ in range(max_redirects + 1):
             parts, host, port = _target(current, schemes)
-            pin = await _resolve_public_ip(host, port)
+            pin = await _resolve_public_ip(host, port, lookup)
 
             authority = host if parts.port is None else f"{host}:{parts.port}"
             pin_host = f"[{pin}]" if ":" in pin else pin

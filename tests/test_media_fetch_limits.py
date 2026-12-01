@@ -91,7 +91,7 @@ def test_an_idn_host_goes_on_the_wire_in_ascii():
 async def test_an_idn_host_is_resolved_and_sent_in_ascii(monkeypatch):
     seen = {}
 
-    async def resolve(host, port):
+    async def resolve(host, port, lookup=None):
         seen["resolved"] = host
         raise InputError("stop here")
 
