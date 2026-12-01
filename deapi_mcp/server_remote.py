@@ -25,6 +25,7 @@ from .fastmcp_auth import (
     OAuthCorsMiddleware,
 )
 from .icons import WEBSITE_URL, favicon, mcp_icons, sized_icon
+from .request_limit import RequestBodyLimitMiddleware
 
 # Import tool functions
 from .tools.account import MANAGEMENT_TOOLS as ACCOUNT_MANAGEMENT_TOOLS
@@ -414,6 +415,8 @@ def create_app(
     starlette_app.add_middleware(InvalidTokenDescriptionMiddleware)
     starlette_app.add_middleware(OAuthCorsMiddleware)
     starlette_app.add_middleware(ApiKeyHeaderMiddleware)
+    # Outermost of all: an oversized body on /mcp is refused before anything reads it.
+    starlette_app.add_middleware(RequestBodyLimitMiddleware)
 
     logger.info(f"MCP endpoint: http://{host}:{port}/mcp")
     logger.info(f"OAuth server: http://{host}:{port}/.well-known/oauth-authorization-server")
