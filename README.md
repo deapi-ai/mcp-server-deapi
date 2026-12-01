@@ -328,11 +328,18 @@ DEAPI_API_VERSION=v2
 DEAPI_HTTP_TIMEOUT=30.0
 # Media one tool call uploads, in MB (all its files): this server's own limit
 DEAPI_MAX_UPLOAD_MB=75
-# Largest media file fetched from a URL, by type, in MB, and fetches at once: server limits
+# Largest media file fetched from a URL, by type, in MB: server limits
 DEAPI_MAX_IMAGE_FETCH_MB=10
 DEAPI_MAX_AUDIO_FETCH_MB=20
 DEAPI_MAX_VIDEO_FETCH_MB=50
-DEAPI_MAX_CONCURRENT_MEDIA_FETCHES=8
+# Media fetches per caller at once, seconds to wait for a slot, seconds per fetch, and the
+# slowest average speed (kB/s) a fetch may keep after its first 5 s
+DEAPI_MAX_MEDIA_FETCHES_PER_CALLER=4
+DEAPI_MEDIA_FETCH_SLOT_WAIT=10
+DEAPI_MEDIA_FETCH_TIMEOUT=30
+DEAPI_MEDIA_FETCH_MIN_KBPS=32
+# Largest request body on /mcp, in MB (unset: DEAPI_MAX_UPLOAD_MB in base64 plus 10 MB)
+# DEAPI_MAX_REQUEST_MB=110
 DEAPI_MAX_RETRIES=3
 
 # Seconds one tool call waits before returning done=false and the job_id

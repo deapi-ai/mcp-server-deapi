@@ -51,6 +51,7 @@ The primary server is `deapi_mcp/server_remote.py` — a Streamable HTTP MCP ser
 - **`deapi_mcp/schemas.py`** - Pydantic models from the OpenAPI spec
 - **`deapi_mcp/config.py`** - Configuration via environment variables (prefix: `DEAPI_`)
 - **`deapi_mcp/middleware.py`** - The cards of the current call (`ensure_model_cache`, `get_cached_model`, read from the SDK's catalogue cache) and the middleware that enriches tool descriptions with available models
+- **`deapi_mcp/request_limit.py`** - The size cap on `/mcp` request bodies (`DEAPI_MAX_REQUEST_MB`; 413, checked on `Content-Length` and while streaming); the outermost middleware
 - **`deapi_mcp/key_verifier.py`** - Checks a plain API key (Bearer or OAuth `client_secret`) with one free `GET account/balance`; verdict cached under an HMAC of the key (valid 10 min, invalid 60 s, unknown 15 s), one probe per key at a time. Only a 401 rejects; 5xx, 429 and timeouts let the key through. Off with `DEAPI_VERIFY_API_KEYS=false`
 - **`deapi_mcp/landing.py`** - The setup page at `GET /`: static HTML, inline CSS and one small inline script (copy buttons, hidden without it) allowed by their hashes in the CSP; endpoint from `PUBLIC_BASE_URL`, tool list from the registry (`list_tools(run_middleware=False)`). Keep client snippets in step with the clients' docs
 - **`deapi_mcp/oauth_clients.py`** - Public OAuth clients: stateless DCR (`POST /register`; the `client_id` is HMAC-signed metadata) and Client ID Metadata Documents (fetched with `safe_fetch`, no redirects, 5 kB, cached 5 min). Every registration is public (`none`); extra grants are ignored. Redirect URIs match exactly; loopback `http` on any port, and the query may be left out (one that is sent must match)
@@ -132,11 +133,18 @@ DEAPI_HTTP_TIMEOUT=30.0
 DEAPI_MAX_RETRIES=3
 # Media one tool call uploads, in MB (all its files): this server's own limit
 DEAPI_MAX_UPLOAD_MB=75
-# Largest media file fetched from a URL, by type, in MB, and fetches at once: server limits
+# Largest media file fetched from a URL, by type, in MB: server limits
 DEAPI_MAX_IMAGE_FETCH_MB=10
 DEAPI_MAX_AUDIO_FETCH_MB=20
 DEAPI_MAX_VIDEO_FETCH_MB=50
-DEAPI_MAX_CONCURRENT_MEDIA_FETCHES=8
+# Media fetches per caller at once, seconds to wait for a slot, seconds per fetch, and the
+# slowest average speed (kB/s) a fetch may keep after its first 5 s
+DEAPI_MAX_MEDIA_FETCHES_PER_CALLER=4
+DEAPI_MEDIA_FETCH_SLOT_WAIT=10
+DEAPI_MEDIA_FETCH_TIMEOUT=30
+DEAPI_MEDIA_FETCH_MIN_KBPS=32
+# Largest request body on /mcp, in MB (unset: DEAPI_MAX_UPLOAD_MB in base64 plus 10 MB)
+# DEAPI_MAX_REQUEST_MB=110
 
 # Check plain API keys against deAPI at connect (deapi_mcp/key_verifier.py)
 DEAPI_VERIFY_API_KEYS=true

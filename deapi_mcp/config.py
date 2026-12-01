@@ -109,10 +109,31 @@ class Settings(BaseSettings):
     max_video_fetch_mb: int = Field(
         default=50, ge=1, description="Largest video fetched from a URL, in MB; a server limit"
     )
-    # Media fetches from URLs running at once in this process; more wait for a free slot, so
-    # many parallel calls cannot hold many large bodies in memory together.
-    max_concurrent_media_fetches: int = Field(
-        default=8, ge=1, description="Media URLs fetched at once per process; a server limit"
+    # Media fetches from URLs running at once for one caller (one API key); more wait for a
+    # free slot, at most media_fetch_slot_wait seconds. Per caller, so no caller can take the
+    # slots of another.
+    max_media_fetches_per_caller: int = Field(
+        default=4, ge=1, description="Media URLs one caller fetches at once; a server limit"
+    )
+    media_fetch_slot_wait: float = Field(
+        default=10.0,
+        gt=0,
+        description="Seconds a media fetch waits for a free slot of its caller before it is refused",
+    )
+    # How long one media fetch may take in all, and the slowest it may go: a download whose
+    # average speed stays below media_fetch_min_kbps after the first seconds is stopped.
+    media_fetch_timeout: float = Field(
+        default=30.0, gt=0, description="Seconds one media fetch may take in all"
+    )
+    media_fetch_min_kbps: int = Field(
+        default=32,
+        ge=0,
+        description="Slowest average download speed of a media fetch, in kB/s (0: no floor)",
+    )
+    # Largest request body on the MCP endpoint, in MB (media sent inline as base64 arrive
+    # there). Unset: DEAPI_MAX_UPLOAD_MB in base64 (4/3) plus 10 MB of headroom.
+    max_request_mb: int | None = Field(
+        default=None, ge=1, description="Largest request body on /mcp, in MB; a server limit"
     )
 
     # Creating, changing and deleting API keys from MCP (deapi_mcp/tools/account.py). Off,

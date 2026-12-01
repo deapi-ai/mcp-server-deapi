@@ -2,13 +2,17 @@
 
 import asyncio
 import base64
+import hashlib
+import hmac
 import io
 import ipaddress
 import logging
 import re
+import secrets
 import socket
 import weakref
-from typing import Any, Dict, Optional, Sequence, Tuple, cast
+from collections import OrderedDict
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple, cast
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -399,25 +403,95 @@ def media_fetch_cap(kind: str) -> int:
     return min(per_type * _MB, max_upload_bytes())
 
 
-# One semaphore per event loop (an asyncio primitive belongs to the loop it waits on).
-_fetch_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
-    weakref.WeakKeyDictionary()
-)
+# Media fetches of one caller: how many at once, how long to wait for a slot, how long one
+# fetch may take and the slowest it may go. All server limits (see config.py).
+MEDIA_FETCH_GRACE_SECONDS = 5.0  # the first seconds of a fetch, before its speed is judged
+MAX_TRACKED_CALLERS = 1024  # idle callers' slots kept (least recently used dropped first)
+TOO_MANY_FETCHES = "Too many media downloads are in progress for this API key; try again shortly."
 
 
-def _media_fetch_slots() -> asyncio.Semaphore:
-    loop = asyncio.get_running_loop()
-    slots = _fetch_slots.get(loop)
-    if slots is None:
-        slots = asyncio.Semaphore(settings.max_concurrent_media_fetches)
-        _fetch_slots[loop] = slots
-    return slots
+class _CallerSlot:
+    __slots__ = ("semaphore", "users")
+
+    def __init__(self, limit: int) -> None:
+        self.semaphore = asyncio.Semaphore(limit)
+        self.users = 0  # fetches holding or waiting for a slot
+
+
+class _CallerSlots:
+    """The media-fetch slots of each caller, keyed by an HMAC of the caller's token.
+
+    One table per event loop (an asyncio semaphore belongs to the loop it waits on). Idle
+    callers beyond MAX_TRACKED_CALLERS are dropped, least recently used first; a caller with
+    a fetch in progress is always kept.
+    """
+
+    def __init__(self) -> None:
+        self._secret = secrets.token_bytes(32)
+        self._tables: (
+            "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, OrderedDict[str, _CallerSlot]]"
+        ) = weakref.WeakKeyDictionary()
+
+    def _key(self) -> str:
+        from .auth import current_deapi_token
+
+        token = current_deapi_token.get() or ""
+        return hmac.new(self._secret, token.encode(), hashlib.sha256).hexdigest()
+
+    def slot(self) -> _CallerSlot:
+        loop = asyncio.get_running_loop()
+        table = self._tables.get(loop)
+        if table is None:
+            table = OrderedDict()
+            self._tables[loop] = table
+        key = self._key()
+        slot = table.get(key)
+        if slot is None:
+            slot = _CallerSlot(settings.max_media_fetches_per_caller)
+            table[key] = slot
+        table.move_to_end(key)
+        if len(table) > MAX_TRACKED_CALLERS:
+            for idle in [k for k, v in table.items() if v.users == 0 and v is not slot]:
+                del table[idle]
+                if len(table) <= MAX_TRACKED_CALLERS:
+                    break
+        return slot
+
+    def tracked(self) -> int:
+        """Callers with slots in the current loop's table (for tests)."""
+        return len(self._tables.get(asyncio.get_running_loop(), {}))
+
+    def clear(self) -> None:
+        self._tables.clear()
+
+
+_caller_slots = _CallerSlots()
 
 
 async def _fetch_media(url: str, kind: str, timeout: float) -> Tuple[bytes, str]:
-    """Fetch one media file, within its type's cap and the process-wide number of fetches."""
-    async with _media_fetch_slots():
-        return await safe_fetch(url, max_bytes=media_fetch_cap(kind), timeout=timeout)
+    """Fetch one media file within its type's cap, its caller's slots and the time limits."""
+    slot = _caller_slots.slot()
+    slot.users += 1
+    try:
+        try:
+            async with asyncio.timeout(settings.media_fetch_slot_wait):
+                await slot.semaphore.acquire()
+        except TimeoutError:
+            raise InputError(TOO_MANY_FETCHES)
+        try:
+            floor = settings.media_fetch_min_kbps * 1024
+            return await safe_fetch(
+                url,
+                max_bytes=media_fetch_cap(kind),
+                timeout=timeout,
+                total_timeout=settings.media_fetch_timeout,
+                min_bytes_per_second=floor or None,
+                grace=MEDIA_FETCH_GRACE_SECONDS,
+            )
+        finally:
+            slot.semaphore.release()
+    finally:
+        slot.users -= 1
 
 
 def _ip_is_public(ip_str: str) -> bool:
@@ -470,6 +544,8 @@ async def safe_fetch(
     refused_content_types: Tuple[str, ...] = _REFUSED_CONTENT_TYPES,
     accept: str = "*/*",
     extra_headers: Optional[Dict[str, str]] = None,
+    min_bytes_per_second: Optional[float] = None,
+    grace: float = 5.0,
 ) -> Tuple[bytes, str]:
     """Fetch an http(s) URL with SSRF protections; return (body, content_type).
 
@@ -481,10 +557,28 @@ async def safe_fetch(
 
     ``timeout`` bounds each network operation; ``total_timeout`` (default four times
     ``timeout``) bounds the whole fetch, so a server trickling bytes cannot hold it open.
+    ``min_bytes_per_second``: after ``grace`` seconds, a body arriving slower than this on
+    average (counted from the start of the fetch) is refused at once.
     """
     deadline = total_timeout if total_timeout is not None else timeout * 4
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    end = start + deadline
+    floor = min_bytes_per_second if min_bytes_per_second and min_bytes_per_second > 0 else None
+
+    def due(received: int) -> float:
+        # With a floor, the fetch must have received `received` bytes by start + received/floor
+        # once the grace period is over: the next byte is due then, or the speed is too low.
+        if floor is None:
+            return end
+        return min(end, start + max(grace, (received + 1) / floor))
+
     try:
-        async with asyncio.timeout(deadline):
+        async with asyncio.timeout_at(due(0)) as watchdog:
+
+            def progress(received: int) -> None:
+                watchdog.reschedule(due(received))
+
             return await _safe_fetch(
                 url,
                 max_bytes=max_bytes,
@@ -494,6 +588,7 @@ async def safe_fetch(
                 refused_content_types=refused_content_types,
                 accept=accept,
                 extra_headers=extra_headers,
+                on_progress=progress,
             )
     except TimeoutError:
         raise InputError(_FETCH_GENERIC_ERROR)
@@ -535,6 +630,7 @@ async def _safe_fetch(
     refused_content_types: Tuple[str, ...],
     accept: str,
     extra_headers: Optional[Dict[str, str]],
+    on_progress: Optional[Callable[[int], None]] = None,
 ) -> Tuple[bytes, str]:
     current = url
     # trust_env=False: no proxy from the environment, so the pinned address is what we reach
@@ -591,6 +687,8 @@ async def _safe_fetch(
                     if total > max_bytes:
                         raise InputError(_FETCH_GENERIC_ERROR)
                     chunks.append(chunk)
+                    if on_progress is not None:
+                        on_progress(total)
                 return b"".join(chunks), content_type
             except httpx.HTTPError:
                 raise InputError(_FETCH_GENERIC_ERROR)

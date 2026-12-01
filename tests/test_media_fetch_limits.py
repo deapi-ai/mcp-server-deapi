@@ -1,11 +1,9 @@
 """Media fetched from a URL: this server's memory guards and malformed URLs.
 
 Each media type has its own cap on one fetched file (``DEAPI_MAX_*_FETCH_MB``, never above
-``DEAPI_MAX_UPLOAD_MB``), and only so many fetches run at once in the process. A malformed
-URL is the same input error as any other refused fetch, never a raw exception.
+``DEAPI_MAX_UPLOAD_MB``). A malformed URL is the same input error as any other refused fetch,
+never a raw exception. Per-caller slots and time limits: tests/test_media_fetch_slots.py.
 """
-
-import asyncio
 
 import pytest
 
@@ -64,33 +62,6 @@ async def test_each_fetcher_passes_its_types_cap(monkeypatch, fetch, kind):
     monkeypatch.setattr(u, "safe_fetch", fake_safe_fetch)
     await fetch("https://media.example.com/file")
     assert seen["max_bytes"] == media_fetch_cap(kind)
-
-
-# --- concurrent fetches ---------------------------------------------------------------------
-
-
-async def test_concurrent_media_fetches_are_bounded(monkeypatch):
-    monkeypatch.setattr(settings, "max_concurrent_media_fetches", 2)
-    u._fetch_slots.clear()
-    running = 0
-    peak = 0
-
-    async def slow_safe_fetch(url, *, max_bytes, timeout, **kwargs):
-        nonlocal running, peak
-        running += 1
-        peak = max(peak, running)
-        await asyncio.sleep(0.02)
-        running -= 1
-        return b"x", "image/png"
-
-    monkeypatch.setattr(u, "safe_fetch", slow_safe_fetch)
-    try:
-        await asyncio.gather(
-            *(fetch_image_from_url(f"https://media.example.com/{i}") for i in range(6))
-        )
-    finally:
-        u._fetch_slots.clear()
-    assert peak == 2
 
 
 # --- malformed URLs and internationalised hosts ---------------------------------------------
