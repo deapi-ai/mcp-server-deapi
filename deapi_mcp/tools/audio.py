@@ -289,10 +289,6 @@ async def audio_transcription_price(
 # transcript in the response, no job. Its limits are the API's and may change, so none is
 # checked or quoted here: a clip over them is a 422 that states the current limit.
 DEFAULT_SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
-SYNC_AVAILABILITY_NOTE = (
-    "Synchronous transcription is in limited availability; accounts without access get a "
-    "404 or a 422 on `model`."
-)
 # Not every model list shows the sync model (its type is audio_sync2text), so it is a known
 # id here rather than one taken from the catalogue.
 _SYNC_MODEL_HELP = (
@@ -325,8 +321,8 @@ def _sync_transcription_error(
 ) -> dict[str, Any]:
     """Explain the sync endpoint's refusals the caller can act on.
 
-    A 404, or a 422 on `model`, means this account has no access to synchronous
-    transcription. A 422 on the audio (`source_file`, or `duration_seconds` for a
+    A 404, or a 422 on `model`, means synchronous transcription is not available
+    for this request. A 422 on the audio (`source_file`, or `duration_seconds` for a
     quote) is passed through as the API worded it, since it states the current
     limit, with a pointer to `alternative` in case the clip is over it. Anything
     else is reported as the API worded it.
@@ -335,8 +331,8 @@ def _sync_transcription_error(
         return {
             "success": False,
             "error": (
-                "Synchronous transcription is not available for this account. "
-                f"{SYNC_AVAILABILITY_NOTE} Use audio_transcription instead. (API: {e})"
+                "Synchronous transcription is not available for this request "
+                f"(HTTP 404 / 422 on `model`). Use audio_transcription instead. (API: {e})"
             ),
         }
     if e.status_code == 422 and any(_field_errors(e, field) for field in _LIMITED_FIELDS):
@@ -372,9 +368,8 @@ async def audio_transcription_sync(
     automatically and returned. A clip over the API's limits is refused with a message that
     states them.
 
-    Synchronous transcription is in limited availability; accounts without access
-    get a 404 or a 422 on `model`, which this tool reports as not available for the
-    account: use audio_transcription then.
+    A 404 or a 422 on `model` means synchronous transcription is
+    not available for this request: use audio_transcription then.
 
     Returns:
         dict: Contains 'success', 'result' with the transcript text, 'request_id',
@@ -433,8 +428,8 @@ async def audio_transcription_sync_price(
     """Price of fast transcription for short audio clips (audio_transcription_sync).
 
     Billed per second of audio. Quoting is free. For longer audio quote
-    audio_transcription_price. Synchronous transcription is in limited
-    availability; accounts without access get a 404 or a 422 on `model`.
+    audio_transcription_price. A 404 or a 422 on `model` means synchronous
+    transcription is not available for this request.
 
     Returns:
         dict: Contains 'success' and 'price' information

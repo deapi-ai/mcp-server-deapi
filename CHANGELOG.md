@@ -3,6 +3,15 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## Unreleased
+
+### Changed
+- Synchronous (fast) transcription is now available to all accounts; the limited-availability
+  notes were removed from the README and the `audio_transcription_sync` and
+  `audio_transcription_sync_price` descriptions. Error handling for a 404 / 422 on `model` is
+  unchanged: the tools still report it and point to `audio_transcription`, now saying that
+  synchronous transcription is not available for this request rather than for the account.
+
 ## 0.9.0
 
 ### Added
