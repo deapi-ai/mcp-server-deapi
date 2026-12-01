@@ -123,9 +123,9 @@ class Settings(BaseSettings):
     # Memory media fetches may hold at once in the whole process, in MB: each fetch reserves its
     # type's cap (above) before it starts, lowers it to the response's declared size once known,
     # and gives it back when it ends. One caller may hold at most an eighth of it, never less
-    # than the largest type cap (64 MB with the defaults).
+    # than the largest type cap (50 MB with the defaults).
     media_fetch_budget_mb: int = Field(
-        default=512,
+        default=256,
         ge=1,
         description="Memory all media fetches of the process may reserve at once, in MB; a server limit",
     )

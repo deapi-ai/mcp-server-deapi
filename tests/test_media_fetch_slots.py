@@ -448,7 +448,9 @@ async def test_a_wait_granted_just_as_it_is_cancelled_gives_the_bytes_back():
 
 
 def test_the_callers_share_is_an_eighth_of_the_budget_or_the_largest_cap(monkeypatch):
-    assert u.caller_budget_share() == 64 * 1024 * 1024  # 512 / 8, above the 50 MB video cap
+    assert u.caller_budget_share() == 50 * 1024 * 1024  # 256 / 8 is below the 50 MB video cap
+    monkeypatch.setattr(settings, "media_fetch_budget_mb", 512)
+    assert u.caller_budget_share() == 64 * 1024 * 1024  # an eighth once it is above the largest cap
     monkeypatch.setattr(settings, "media_fetch_budget_mb", 200)
     assert u.caller_budget_share() == 50 * 1024 * 1024  # never below the largest cap
     monkeypatch.setattr(settings, "media_fetch_budget_mb", 30)

@@ -347,7 +347,7 @@ DEAPI_MEDIA_FETCH_MIN_KBPS=32
 # caller at most an eighth of it, never less than the largest type cap), and the threads
 # resolving media host names
 DEAPI_MAX_MEDIA_FETCHES=64
-DEAPI_MEDIA_FETCH_BUDGET_MB=512
+DEAPI_MEDIA_FETCH_BUDGET_MB=256
 DEAPI_MEDIA_DNS_THREADS=32
 # Largest request body on /mcp, in MiB (at most 4): inline base64 media up to about 3 MB
 DEAPI_MAX_REQUEST_MB=4

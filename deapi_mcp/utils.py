@@ -422,7 +422,7 @@ def caller_budget_share() -> int:
     """The part of the memory budget one caller may hold reserved at once, in bytes.
 
     An eighth of ``DEAPI_MEDIA_FETCH_BUDGET_MB``, and never less than the largest type cap
-    (so a caller can always run its largest fetch): 64 MB with the defaults.
+    (so a caller can always run its largest fetch): 50 MB with the defaults.
     """
     largest = max(media_fetch_cap(kind) for kind in ("image", "audio", "video"))
     return max(settings.media_fetch_budget_mb * _MB // 8, largest)

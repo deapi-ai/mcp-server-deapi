@@ -83,10 +83,10 @@ parameter and result changes are listed below.
   (4) media fetches at once; another waits at most `DEAPI_MEDIA_FETCH_SLOT_WAIT` (10 s) for a slot
   and is then refused with "try again shortly", so no caller can hold up another's. The whole
   process runs at most `DEAPI_MAX_MEDIA_FETCHES` (64) at once, and all its fetches together
-  reserve at most `DEAPI_MEDIA_FETCH_BUDGET_MB` (512 MB; each reserves its type's cap before it
+  reserve at most `DEAPI_MEDIA_FETCH_BUDGET_MB` (256 MB; each reserves its type's cap before it
   starts, lowered to the response's declared size once it is known, and a cap above the budget
   is clamped to it), each with the same bounded wait. One caller may hold at most an eighth of
-  that budget, never less than the largest type cap (64 MB with the defaults); beyond it, that
+  that budget, never less than the largest type cap (50 MB with the defaults); beyond it, that
   caller's own fetches wait and then get the per-key "too many media downloads" error. Media
   host names are resolved on a thread pool of their own (`DEAPI_MEDIA_DNS_THREADS`, 32), so a
   slow name server holds up only media fetches. Each caller has at most one lookup running at a
