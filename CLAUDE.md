@@ -132,6 +132,11 @@ DEAPI_HTTP_TIMEOUT=30.0
 DEAPI_MAX_RETRIES=3
 # Media one tool call uploads, in MB (all its files): this server's own limit
 DEAPI_MAX_UPLOAD_MB=75
+# Largest media file fetched from a URL, by type, in MB, and fetches at once: server limits
+DEAPI_MAX_IMAGE_FETCH_MB=10
+DEAPI_MAX_AUDIO_FETCH_MB=20
+DEAPI_MAX_VIDEO_FETCH_MB=50
+DEAPI_MAX_CONCURRENT_MEDIA_FETCHES=8
 
 # Check plain API keys against deAPI at connect (deapi_mcp/key_verifier.py)
 DEAPI_VERIFY_API_KEYS=true

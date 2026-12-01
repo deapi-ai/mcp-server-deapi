@@ -64,8 +64,12 @@ parameter and result changes are listed below.
 - Tool descriptions quote no limits, sizes or price multipliers; they point to the model list
   (`get_available_models`) instead. A caller's `webhook_url` and `webhook_secret` are no longer
   checked for length here (the https and secret-needs-URL rules stay); the API's 422 says why.
-- Media fetched from a URL is capped by `DEAPI_MAX_UPLOAD_MB` alone, which is this server's own
-  limit; the per-type caps that copied the API's file size limits are gone.
+- Media fetched from a URL is bounded by this server's own memory guards, configurable and not
+  the API's limits: one fetched file at most `DEAPI_MAX_IMAGE_FETCH_MB` (10),
+  `DEAPI_MAX_AUDIO_FETCH_MB` (20) or `DEAPI_MAX_VIDEO_FETCH_MB` (50), each never above
+  `DEAPI_MAX_UPLOAD_MB`, and at most `DEAPI_MAX_CONCURRENT_MEDIA_FETCHES` (8) fetches at once per
+  process. A media URL with an internationalised host name is fetched (its name is sent in
+  IDNA form), and any malformed media URL is reported as the usual input error.
 - Some requests are encoded differently, same fields: `text_to_video`, URL transcriptions,
   `text_to_music` without a reference file and several quotes are sent as JSON; the prompt
   booster and the fast transcription quote as multipart; `image_to_video` reference files as

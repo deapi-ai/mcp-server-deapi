@@ -7,6 +7,7 @@ import ipaddress
 import logging
 import re
 import socket
+import weakref
 from typing import Any, Dict, Optional, Sequence, Tuple, cast
 from urllib.parse import urljoin, urlsplit
 
@@ -374,11 +375,49 @@ MAX_MEDIA_INPUTS = 16
 def max_upload_bytes() -> int:
     """What one tool call may upload in all (``DEAPI_MAX_UPLOAD_MB``).
 
-    This server's own limit, which bounds the memory one call can take; it is also the
-    cap on any single fetched file. The API applies its own size limits and answers a
-    file it refuses with an error of its own.
+    This server's own limit, which bounds the memory one call can take. The API applies
+    its own size limits and answers a file it refuses with an error of its own.
     """
     return settings.max_upload_mb * 1024 * 1024
+
+
+_MB = 1024 * 1024
+
+
+def media_fetch_cap(kind: str) -> int:
+    """The most one fetched media file of ``kind`` (image, audio, video) may take, in bytes.
+
+    ``DEAPI_MAX_{IMAGE,AUDIO,VIDEO}_FETCH_MB``, never above ``DEAPI_MAX_UPLOAD_MB``. Memory
+    guards of this server, which reads a fetched file whole before uploading it; the API's
+    own file size limits are separate and answered by the API.
+    """
+    per_type = {
+        "image": settings.max_image_fetch_mb,
+        "audio": settings.max_audio_fetch_mb,
+        "video": settings.max_video_fetch_mb,
+    }[kind]
+    return min(per_type * _MB, max_upload_bytes())
+
+
+# One semaphore per event loop (an asyncio primitive belongs to the loop it waits on).
+_fetch_slots: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _media_fetch_slots() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    slots = _fetch_slots.get(loop)
+    if slots is None:
+        slots = asyncio.Semaphore(settings.max_concurrent_media_fetches)
+        _fetch_slots[loop] = slots
+    return slots
+
+
+async def _fetch_media(url: str, kind: str, timeout: float) -> Tuple[bytes, str]:
+    """Fetch one media file, within its type's cap and the process-wide number of fetches."""
+    async with _media_fetch_slots():
+        return await safe_fetch(url, max_bytes=media_fetch_cap(kind), timeout=timeout)
 
 
 def _ip_is_public(ip_str: str) -> bool:
@@ -411,7 +450,8 @@ async def _resolve_public_ip(host: str, port: int) -> str:
     loop = asyncio.get_running_loop()
     try:
         infos = await loop.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-    except socket.gaierror:
+    except (socket.gaierror, UnicodeError, ValueError):
+        # A name the resolver cannot even encode (e.g. a label over 63 characters)
         raise InputError(_FETCH_GENERIC_ERROR)
     ips = {cast(str, info[4][0]) for info in infos}
     if not ips or not all(_ip_is_public(ip) for ip in ips):
@@ -459,6 +499,32 @@ async def safe_fetch(
         raise InputError(_FETCH_GENERIC_ERROR)
 
 
+def _ascii_host(host: str) -> str:
+    """The host as it goes on the wire: an internationalised name in its IDNA (ASCII) form."""
+    if host.isascii():
+        return host
+    return host.encode("idna").decode("ascii")
+
+
+def _target(url: str, schemes: Tuple[str, ...]) -> Tuple[Any, str, int]:
+    """The parsed URL, its ASCII host and its port; any malformed URL is the generic input error.
+
+    A port out of range, a host label too long for IDNA, a host that is no name at all:
+    each is refused the same way, never as a raw exception.
+    """
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in schemes or not parts.hostname:
+            raise InputError(_FETCH_GENERIC_ERROR)
+        host = _ascii_host(parts.hostname)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except InputError:
+        raise
+    except (ValueError, UnicodeError):
+        raise InputError(_FETCH_GENERIC_ERROR)
+    return parts, host, port
+
+
 async def _safe_fetch(
     url: str,
     *,
@@ -476,31 +542,28 @@ async def _safe_fetch(
         timeout=timeout, follow_redirects=False, trust_env=False
     ) as client:
         for _ in range(max_redirects + 1):
-            parts = urlsplit(current)
-            if parts.scheme not in schemes:
-                raise InputError(_FETCH_GENERIC_ERROR)
-            host = parts.hostname
-            if not host:
-                raise InputError(_FETCH_GENERIC_ERROR)
-            port = parts.port or (443 if parts.scheme == "https" else 80)
+            parts, host, port = _target(current, schemes)
             pin = await _resolve_public_ip(host, port)
 
             authority = host if parts.port is None else f"{host}:{parts.port}"
             pin_host = f"[{pin}]" if ":" in pin else pin
-            pinned_url = parts._replace(netloc=f"{pin_host}:{port}").geturl()
-            request = client.build_request(
-                "GET",
-                pinned_url,
-                headers={
-                    **(extra_headers or {}),
-                    "Host": authority,
-                    "Accept": accept,
-                    "Accept-Encoding": "identity",
-                },
-                # Keep TLS SNI and certificate verification bound to the real host
-                # even though we connect to the pinned IP.
-                extensions={"sni_hostname": host},
-            )
+            try:
+                pinned_url = parts._replace(netloc=f"{pin_host}:{port}").geturl()
+                request = client.build_request(
+                    "GET",
+                    pinned_url,
+                    headers={
+                        **(extra_headers or {}),
+                        "Host": authority,
+                        "Accept": accept,
+                        "Accept-Encoding": "identity",
+                    },
+                    # Keep TLS SNI and certificate verification bound to the real host
+                    # even though we connect to the pinned IP.
+                    extensions={"sni_hostname": host},
+                )
+            except (ValueError, UnicodeError, httpx.HTTPError):
+                raise InputError(_FETCH_GENERIC_ERROR)
             try:
                 response = await client.send(request, stream=True)
             except httpx.HTTPError:
@@ -542,7 +605,7 @@ async def fetch_image_from_url(url: str, timeout: float = 30.0) -> Tuple[bytes, 
     Fetched through ``safe_fetch``: non-public hosts, redirects onto them,
     oversized bodies and non-media content are refused.
     """
-    content, content_type = await safe_fetch(url, max_bytes=max_upload_bytes(), timeout=timeout)
+    content, content_type = await _fetch_media(url, "image", timeout)
     ext = "png"  # default
     if "jpeg" in content_type or "jpg" in content_type:
         ext = "jpg"
@@ -616,7 +679,7 @@ async def fetch_audio_from_url(url: str, timeout: float = 30.0) -> Tuple[bytes, 
     Raises:
         ValueError: If URL cannot be fetched or is not valid audio
     """
-    content, content_type = await safe_fetch(url, max_bytes=max_upload_bytes(), timeout=timeout)
+    content, content_type = await _fetch_media(url, "audio", timeout)
     ext = "mp3"  # default
     if "wav" in content_type:
         ext = "wav"
@@ -682,7 +745,7 @@ async def fetch_video_from_url(url: str, timeout: float = 60.0) -> Tuple[bytes, 
     Raises:
         ValueError: If URL cannot be fetched or is not valid video
     """
-    content, content_type = await safe_fetch(url, max_bytes=max_upload_bytes(), timeout=timeout)
+    content, content_type = await _fetch_media(url, "video", timeout)
     ext = "mp4"  # default
     if "webm" in content_type:
         ext = "webm"

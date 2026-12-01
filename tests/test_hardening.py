@@ -137,23 +137,6 @@ def test_ipv4_inside_ipv6_is_judged_as_itself(ip):
 # --- upload limits ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "fetch", [u.fetch_image_from_url, u.fetch_audio_from_url, u.fetch_video_from_url]
-)
-async def test_a_fetched_file_is_capped_by_the_server_limit_only(monkeypatch, fetch):
-    """The server's own DEAPI_MAX_UPLOAD_MB caps a fetch; the API's size limits are its own."""
-    seen = {}
-
-    async def fake_fetch(url, max_bytes, timeout):
-        seen["max_bytes"] = max_bytes
-        return b"x", "application/octet-stream"
-
-    monkeypatch.setattr(u, "safe_fetch", fake_fetch)
-    monkeypatch.setattr(settings, "max_upload_mb", 120)
-    await fetch("https://media.example.com/file")
-    assert seen["max_bytes"] == 120 * 1024 * 1024
-
-
 def test_one_call_cannot_upload_more_than_the_global_limit(monkeypatch):
     import io
 

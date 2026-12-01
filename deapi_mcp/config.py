@@ -98,6 +98,22 @@ class Settings(BaseSettings):
         ge=1,
         description="Most media one tool call uploads, in MB (all its files together); a server limit",
     )
+    # How much one media file fetched from a URL may take, by type, in MB. Memory guards of
+    # this server (each also at most DEAPI_MAX_UPLOAD_MB), not the API's file size limits.
+    max_image_fetch_mb: int = Field(
+        default=10, ge=1, description="Largest image fetched from a URL, in MB; a server limit"
+    )
+    max_audio_fetch_mb: int = Field(
+        default=20, ge=1, description="Largest audio file fetched from a URL, in MB; a server limit"
+    )
+    max_video_fetch_mb: int = Field(
+        default=50, ge=1, description="Largest video fetched from a URL, in MB; a server limit"
+    )
+    # Media fetches from URLs running at once in this process; more wait for a free slot, so
+    # many parallel calls cannot hold many large bodies in memory together.
+    max_concurrent_media_fetches: int = Field(
+        default=8, ge=1, description="Media URLs fetched at once per process; a server limit"
+    )
 
     # Creating, changing and deleting API keys from MCP (deapi_mcp/tools/account.py). Off,
     # those three tools change nothing and answer with the dashboard link; reading the
