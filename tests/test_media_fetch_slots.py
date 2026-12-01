@@ -3,7 +3,9 @@
 Each caller (API key) has DEAPI_MAX_MEDIA_FETCHES_PER_CALLER slots; a fetch waits at most
 DEAPI_MEDIA_FETCH_SLOT_WAIT for one, so one caller's fetches never hold up another's. One
 fetch takes at most DEAPI_MEDIA_FETCH_TIMEOUT, and one whose average speed stays below
-DEAPI_MEDIA_FETCH_MIN_KBPS after the first seconds is stopped.
+DEAPI_MEDIA_FETCH_MIN_KBPS after the first seconds is stopped. Memory is reserved before a
+fetch starts, from its caller's share and from the process's DEAPI_MEDIA_FETCH_BUDGET_MB, and
+all of it comes back however the fetch ends.
 """
 
 import asyncio
@@ -11,12 +13,13 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import httpx
 import pytest
 
 import deapi_mcp.utils as u
 from deapi_mcp.auth import current_deapi_token
 from deapi_mcp.config import settings
-from deapi_mcp.utils import InputError, fetch_image_from_url
+from deapi_mcp.utils import InputError, fetch_image_from_url, fetch_video_from_url
 
 
 @pytest.fixture(autouse=True)
@@ -389,3 +392,288 @@ def test_a_cap_above_the_budget_is_clamped_to_it(monkeypatch):
     monkeypatch.setattr(settings, "media_fetch_budget_mb", 30)
     assert u.media_fetch_cap("video") == 30 * 1024 * 1024
     assert u.media_fetch_cap("image") == 10 * 1024 * 1024
+
+
+# --- a wait for the budget that is given up --------------------------------------------------
+
+
+async def test_a_cancelled_wait_already_dropped_by_a_release_stays_a_cancellation():
+    """A release may drop a cancelled waiter before its task resumes; the cancel still surfaces."""
+    budget = u._ByteBudget(10)
+    await budget.reserve(10)
+    waiter = asyncio.create_task(budget.reserve(5))
+    await asyncio.sleep(0)  # the waiter is queued
+    waiter.cancel()  # its future is cancelled now...
+    budget.release(10)  # ...and this drops it from the queue before the task resumes
+    assert not budget._waiting
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    assert budget.free == 10
+    await budget.reserve(10)  # the whole budget is still usable
+
+
+async def test_a_timed_out_wait_dropped_by_a_release_gives_the_busy_error(monkeypatch):
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 0.05)
+    budget = u._ByteBudget(10)
+    await budget.reserve(10)
+    waiter = asyncio.create_task(u._reserve(budget, 5, u.MEDIA_BUSY))
+    await asyncio.sleep(0)
+    future = budget._waiting[0][1]
+    # The timeout cancels the queued future and schedules the waiter; this task runs first in
+    # the next turn of the loop, so the release below lands before the waiter resumes.
+    while not future.cancelled():
+        await asyncio.sleep(0)
+    assert budget._waiting and not waiter.done()
+    budget.release(10)  # drops the cancelled entry
+    assert not budget._waiting
+    with pytest.raises(InputError, match="busy with media downloads"):
+        await waiter
+    assert budget.free == 10
+
+
+async def test_a_wait_granted_just_as_it_is_cancelled_gives_the_bytes_back():
+    budget = u._ByteBudget(10)
+    await budget.reserve(10)
+    waiter = asyncio.create_task(budget.reserve(5))
+    await asyncio.sleep(0)
+    budget.release(10)  # grants the waiter its 5...
+    assert budget.free == 5
+    waiter.cancel()  # ...but it is cancelled before it resumes
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+    assert budget.free == 10
+
+
+# --- each caller's share of the budget -------------------------------------------------------
+
+
+def test_the_callers_share_is_an_eighth_of_the_budget_or_the_largest_cap(monkeypatch):
+    assert u.caller_budget_share() == 64 * 1024 * 1024  # 512 / 8, above the 50 MB video cap
+    monkeypatch.setattr(settings, "media_fetch_budget_mb", 200)
+    assert u.caller_budget_share() == 50 * 1024 * 1024  # never below the largest cap
+    monkeypatch.setattr(settings, "media_fetch_budget_mb", 30)
+    assert u.caller_budget_share() == 30 * 1024 * 1024  # the cap itself clamped to the budget
+
+
+def assert_all_given_back():
+    """The budget, every caller's share and slots, and the process and lookup slots are full."""
+    loop = asyncio.get_running_loop()
+    budget = u._budgets.get(loop)
+    if budget is not None:
+        assert (budget.free, len(budget._waiting)) == (budget.total, 0)
+    process = u._process_slots.get(loop)
+    if process is not None:
+        assert process._value == settings.max_media_fetches
+    threads = u._lookup_slots.get(loop)
+    if threads is not None:
+        assert threads._value == settings.media_dns_threads
+    for slot in u._caller_slots._tables.get(loop, {}).values():
+        assert slot.users == 0
+        assert slot.semaphore._value == settings.max_media_fetches_per_caller
+        assert slot.lookups._value == u.LOOKUPS_PER_CALLER
+        assert (slot.budget.free, len(slot.budget._waiting)) == (slot.budget.total, 0)
+
+
+async def all_given_back_soon():
+    """As above, allowing for a lookup thread's slot, which comes back a loop turn later."""
+    for _ in range(100):
+        try:
+            assert_all_given_back()
+            return
+        except AssertionError:
+            await asyncio.sleep(0.02)
+    assert_all_given_back()
+
+
+async def test_one_caller_cannot_hold_more_than_its_share(monkeypatch, held):
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 0.1)
+    hold = "https://media.example.com/hold"
+    # Three keys try four 50 MB video fetches each: one of each fits its 64 MB share
+    fetches = [
+        asyncio.create_task(as_caller(f"key-{i}", fetch_video_from_url(hold)))
+        for i in range(3)
+        for _ in range(4)
+    ]
+    await asyncio.sleep(0.01)
+    budget = u._fetch_budget()
+    assert budget.total - budget.free == 3 * 50 * 1024 * 1024
+
+    # another caller still gets budget meanwhile, at once
+    started = time.monotonic()
+    content, _ = await as_caller("key-d", fetch_video_from_url("https://media.example.com/ok"))
+    assert content == b"x"
+    assert time.monotonic() - started < 0.5
+
+    # each key's other fetches wait, then get the per-key error
+    extra = [task for n, task in enumerate(fetches) if n % 4]
+    results = await asyncio.gather(*extra, return_exceptions=True)
+    assert all(isinstance(r, InputError) and "Too many media downloads" in str(r) for r in results)
+    held.set()
+    await asyncio.gather(*fetches[::4])
+    assert_all_given_back()
+
+
+@pytest.fixture
+def media_host(monkeypatch):
+    """Media URLs on a stand-in host: ``responses[path] = (headers, chunks)``.
+
+    While ``gate`` is unset a body stops after its first chunk, and ``started`` is set then.
+    Host names resolve to a public address on the media lookup threads.
+    """
+    responses = {}
+    gate = asyncio.Event()
+    gate.set()
+    started = asyncio.Event()
+
+    class Body(httpx.AsyncByteStream):
+        def __init__(self, chunks):
+            self.chunks = chunks
+
+        async def __aiter__(self):
+            for n, chunk in enumerate(self.chunks):
+                if n:
+                    started.set()
+                    await gate.wait()
+                yield chunk
+
+    def handler(request):
+        headers, chunks = responses[request.url.path]
+        return httpx.Response(200, headers=headers, stream=Body(chunks))
+
+    real_client = httpx.AsyncClient
+
+    def client(**kwargs):
+        return real_client(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(u.httpx, "AsyncClient", client)
+    monkeypatch.setattr(
+        u, "_getaddrinfo", lambda host, port, *a, **k: [(2, 1, 6, "", ("93.184.216.34", port))]
+    )
+    return responses, gate, started
+
+
+async def test_a_declared_length_shrinks_the_reservation(media_host):
+    responses, gate, started = media_host
+    responses["/a.png"] = ({"content-type": "image/png", "content-length": "1000"}, [b"x"] * 2)
+    gate.clear()
+    fetch = asyncio.create_task(
+        as_caller("key-a", fetch_image_from_url("https://media.example.com/a.png"))
+    )
+    await asyncio.wait_for(started.wait(), 2)
+    current_deapi_token.set("key-a")
+    share = u._caller_slots.slot().budget
+    budget = u._fetch_budget()
+    # the rest of the 10 MB image reservation came back, to the budget and to the share
+    assert budget.free == budget.total - 1000
+    assert share.free == share.total - 1000
+    gate.set()
+    assert (await fetch)[0] == b"xx"
+    await all_given_back_soon()
+
+
+async def test_a_body_longer_than_its_declared_length_is_refused(media_host):
+    responses, _, _ = media_host
+    responses["/a.png"] = ({"content-type": "image/png", "content-length": "5"}, [b"x" * 20])
+    with pytest.raises(InputError):
+        await as_caller("key-a", fetch_image_from_url("https://media.example.com/a.png"))
+    await all_given_back_soon()
+    # one that keeps to it is fetched
+    responses["/b.png"] = ({"content-type": "image/png", "content-length": "5"}, [b"x" * 5])
+    content, _ = await as_caller("key-a", fetch_image_from_url("https://media.example.com/b.png"))
+    assert content == b"x" * 5
+    await all_given_back_soon()
+
+
+async def test_a_declared_length_above_the_cap_is_refused(media_host):
+    responses, _, _ = media_host
+    big = str(11 * 1024 * 1024)
+    responses["/a.png"] = ({"content-type": "image/png", "content-length": big}, [b"x"])
+    with pytest.raises(InputError):
+        await as_caller("key-a", fetch_image_from_url("https://media.example.com/a.png"))
+    await all_given_back_soon()
+
+
+# --- nothing is kept after a fetch is cancelled, whatever it was waiting for -----------------
+
+
+async def cancel(task):
+    await asyncio.sleep(0.02)
+    assert not task.done()
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_cancelled_while_waiting_for_a_callers_slot(monkeypatch, held):
+    monkeypatch.setattr(settings, "max_media_fetches_per_caller", 1)
+    hold = "https://media.example.com/hold"
+    first = asyncio.create_task(as_caller("key-a", fetch_image_from_url(hold)))
+    await cancel(asyncio.create_task(as_caller("key-a", fetch_image_from_url(hold))))
+    held.set()
+    await first
+    assert_all_given_back()
+
+
+async def test_cancelled_while_waiting_for_a_process_slot(monkeypatch, held):
+    monkeypatch.setattr(settings, "max_media_fetches", 1)
+    hold = "https://media.example.com/hold"
+    first = asyncio.create_task(as_caller("key-b", fetch_image_from_url(hold)))
+    await cancel(asyncio.create_task(as_caller("key-a", fetch_image_from_url(hold))))
+    held.set()
+    await first
+    assert_all_given_back()
+
+
+async def test_cancelled_while_waiting_for_the_callers_share(held):
+    hold = "https://media.example.com/hold"
+    first = asyncio.create_task(as_caller("key-a", fetch_video_from_url(hold)))
+    second = asyncio.create_task(as_caller("key-a", fetch_video_from_url(hold)))
+    await asyncio.sleep(0.01)
+    current_deapi_token.set("key-a")
+    assert u._caller_slots.slot().budget._waiting  # the second waits for key-a's share
+    await cancel(second)
+    held.set()
+    await first
+    assert_all_given_back()
+
+
+async def test_cancelled_while_waiting_for_the_budget(monkeypatch, held):
+    monkeypatch.setattr(settings, "media_fetch_budget_mb", 10)
+    hold = "https://media.example.com/hold"
+    first = asyncio.create_task(as_caller("key-b", fetch_image_from_url(hold)))
+    second = asyncio.create_task(as_caller("key-a", fetch_image_from_url(hold)))
+    await asyncio.sleep(0.01)
+    assert u._fetch_budget()._waiting  # key-a holds its share and waits for the budget
+    await cancel(second)
+    held.set()
+    await first
+    assert_all_given_back()
+
+
+async def test_cancelled_during_a_lookup(blocking_resolver):
+    gate, _ = blocking_resolver
+    # the first runs its lookup on a thread, the second waits for key-a's one lookup
+    fetches = [
+        asyncio.create_task(as_caller("key-a", fetch_image_from_url(f"https://h{n}.stuck/")))
+        for n in range(2)
+    ]
+    await asyncio.sleep(0.05)
+    for task in fetches:
+        await cancel(task)
+    # the running lookup keeps what its fetch held until its thread returns...
+    budget = u._fetch_budget()
+    assert budget.free == budget.total - 10 * 1024 * 1024
+    gate.set()
+    # ...and then gives back all of it
+    await all_given_back_soon()
+
+
+async def test_cancelled_during_the_transfer(media_host):
+    responses, gate, started = media_host
+    responses["/a.png"] = ({"content-type": "image/png", "content-length": "1000"}, [b"x"] * 2)
+    gate.clear()
+    fetch = asyncio.create_task(
+        as_caller("key-a", fetch_image_from_url("https://media.example.com/a.png"))
+    )
+    await asyncio.wait_for(started.wait(), 2)  # the reservation is down to 1000 bytes now
+    await cancel(fetch)
+    await all_given_back_soon()

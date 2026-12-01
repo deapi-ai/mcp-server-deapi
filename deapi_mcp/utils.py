@@ -418,11 +418,23 @@ TOO_MANY_FETCHES = "Too many media downloads are in progress for this API key; t
 LOOKUPS_PER_CALLER = 1
 
 
+def caller_budget_share() -> int:
+    """The part of the memory budget one caller may hold reserved at once, in bytes.
+
+    An eighth of ``DEAPI_MEDIA_FETCH_BUDGET_MB``, and never less than the largest type cap
+    (so a caller can always run its largest fetch): 64 MB with the defaults.
+    """
+    largest = max(media_fetch_cap(kind) for kind in ("image", "audio", "video"))
+    return max(settings.media_fetch_budget_mb * _MB // 8, largest)
+
+
 class _CallerSlot:
-    __slots__ = ("semaphore", "lookups", "users")
+    __slots__ = ("semaphore", "lookups", "budget", "users")
 
     def __init__(self, limit: int) -> None:
         self.semaphore = asyncio.Semaphore(limit)
+        # This caller's share of the process's memory budget
+        self.budget = _ByteBudget(caller_budget_share())
         # A lookup holds this until its thread returns, also after its fetch was stopped.
         self.lookups = asyncio.Semaphore(LOOKUPS_PER_CALLER)
         self.users = 0  # fetches holding or waiting for a slot
@@ -546,9 +558,10 @@ async def _acquire(semaphore: asyncio.Semaphore, busy: str) -> None:
 
 
 class _ByteBudget:
-    """Memory the media fetches of the process may reserve at once (``DEAPI_MEDIA_FETCH_BUDGET_MB``).
+    """Bytes media fetches may hold reserved at once out of a fixed total.
 
-    A fetch reserves its type's cap before it starts; reservations are served in order, so a
+    The process's budget (``DEAPI_MEDIA_FETCH_BUDGET_MB``), or one caller's share of it. A
+    fetch reserves its type's cap before it starts; reservations are served in order, so a
     large one is not passed over for ever by small ones. Belongs to one event loop.
     """
 
@@ -567,10 +580,17 @@ class _ByteBudget:
         try:
             await future
         except BaseException:
+            # The wait was given up (cancelled, or its timeout ran out). The original error
+            # always goes on; only the bytes and the queue are settled here.
             if future.done() and not future.cancelled():
-                self.release(size)  # granted just as the wait was given up
+                self.release(size)  # granted just as the wait was given up: give it back
             else:
-                self._waiting.remove(entry)
+                # Still queued, or already dropped by a release that found it cancelled
+                # before this task resumed.
+                try:
+                    self._waiting.remove(entry)
+                except ValueError:
+                    pass
                 self._grant()
             raise
 
@@ -601,16 +621,19 @@ def _fetch_budget() -> _ByteBudget:
     return budget
 
 
-async def _reserve(budget: _ByteBudget, size: int) -> None:
+async def _reserve(budget: _ByteBudget, size: int, busy: str) -> None:
     try:
         async with asyncio.timeout(settings.media_fetch_slot_wait):
             await budget.reserve(size)
     except TimeoutError:
-        raise InputError(MEDIA_BUSY)
+        raise InputError(busy)
 
 
 class _FetchLease:
-    """What one media fetch holds: its caller's slot, a process slot and its memory budget.
+    """What one media fetch holds: its caller's slot, a process slot and its reserved memory.
+
+    The memory is held twice over, from the caller's share and from the process's budget,
+    always the same figure in both (``reserved``, lowered by ``shrink``).
 
     Given back when the fetch ends, or, if a host lookup it started is still running in
     its thread (the fetch was stopped meanwhile), when that thread returns: a caller can
@@ -628,7 +651,17 @@ class _FetchLease:
         self.lookups: List[concurrent.futures.Future[Any]] = []
         self.waiting_for_lookup: Optional[str] = None  # the error a stop while waiting means
 
+    def shrink(self, declared: Optional[int]) -> int:
+        """Lower the reservation to a declared body size below it; return the figure to enforce."""
+        if declared is not None and 0 <= declared < self.reserved:
+            freed = self.reserved - declared
+            self.reserved = declared
+            self.caller.budget.release(freed)
+            self.budget.release(freed)
+        return self.reserved
+
     def _give_back(self) -> None:
+        self.caller.budget.release(self.reserved)
         self.budget.release(self.reserved)
         self.process.release()
         self.caller.semaphore.release()
@@ -705,12 +738,21 @@ async def _fetch_media(url: str, kind: str, timeout: float) -> Tuple[bytes, str]
         caller.semaphore.release()
         caller.users -= 1
         raise
-    # The memory this fetch may take, reserved from the process's budget before it starts
+    # The memory this fetch may take, reserved before it starts: from the caller's share of
+    # the budget (beyond it, that caller waits), then from the process's budget.
     budget = _fetch_budget()
     cap = media_fetch_cap(kind)
     try:
-        await _reserve(budget, cap)
+        await _reserve(caller.budget, cap, TOO_MANY_FETCHES)
     except BaseException:
+        process.release()
+        caller.semaphore.release()
+        caller.users -= 1
+        raise
+    try:
+        await _reserve(budget, cap, MEDIA_BUSY)
+    except BaseException:
+        caller.budget.release(cap)
         process.release()
         caller.semaphore.release()
         caller.users -= 1
@@ -726,6 +768,7 @@ async def _fetch_media(url: str, kind: str, timeout: float) -> Tuple[bytes, str]
             min_bytes_per_second=floor or None,
             grace=MEDIA_FETCH_GRACE_SECONDS,
             lookup=lease.lookup,
+            on_headers=lease.shrink,
         )
     except InputError:
         if lease.waiting_for_lookup:
@@ -802,6 +845,7 @@ async def safe_fetch(
     min_bytes_per_second: Optional[float] = None,
     grace: float = 5.0,
     lookup: Optional[Lookup] = None,
+    on_headers: Optional[Callable[[Optional[int]], int]] = None,
 ) -> Tuple[bytes, str]:
     """Fetch an http(s) URL with SSRF protections; return (body, content_type).
 
@@ -815,6 +859,8 @@ async def safe_fetch(
     ``timeout``) bounds the whole fetch, so a server trickling bytes cannot hold it open.
     ``min_bytes_per_second``: after ``grace`` seconds, a body arriving slower than this on
     average (counted from the start of the fetch) is refused at once.
+    ``on_headers``: called once with the final response's Content-Length (None when absent);
+    it returns the limit the body is then held to (at most ``max_bytes``).
     """
     deadline = total_timeout if total_timeout is not None else timeout * 4
     loop = asyncio.get_running_loop()
@@ -846,9 +892,20 @@ async def safe_fetch(
                 extra_headers=extra_headers,
                 on_progress=progress,
                 lookup=lookup,
+                on_headers=on_headers,
             )
     except TimeoutError:
         raise InputError(_FETCH_GENERIC_ERROR)
+
+
+def _declared_length(headers: Any) -> Optional[int]:
+    """The response's Content-Length as a number, or None when absent or unreadable."""
+    raw = headers.get("content-length")
+    try:
+        value = int(raw) if raw is not None else None
+    except ValueError:
+        return None
+    return value if value is not None and value >= 0 else None
 
 
 def _ascii_host(host: str) -> str:
@@ -889,6 +946,7 @@ async def _safe_fetch(
     extra_headers: Optional[Dict[str, str]],
     on_progress: Optional[Callable[[int], None]] = None,
     lookup: Optional[Lookup] = None,
+    on_headers: Optional[Callable[[Optional[int]], int]] = None,
 ) -> Tuple[bytes, str]:
     current = url
     # trust_env=False: no proxy from the environment, so the pinned address is what we reach
@@ -937,6 +995,14 @@ async def _safe_fetch(
                 # Asked for identity; a compressed body anyway is refused, never inflated
                 encoding = response.headers.get("content-encoding", "identity").strip().lower()
                 if encoding not in ("", "identity"):
+                    raise InputError(_FETCH_GENERIC_ERROR)
+                declared = _declared_length(response.headers)
+                if on_headers is not None:
+                    # The caller may lower the limit to the declared size (and give back the
+                    # memory it held for more); the body is then held to that figure, so one
+                    # longer than its Content-Length is still refused.
+                    max_bytes = min(max_bytes, on_headers(declared))
+                if declared is not None and declared > max_bytes:
                     raise InputError(_FETCH_GENERIC_ERROR)
                 chunks = []
                 total = 0

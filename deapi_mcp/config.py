@@ -121,7 +121,9 @@ class Settings(BaseSettings):
         default=64, ge=1, description="Media URLs fetched at once per process; a server limit"
     )
     # Memory media fetches may hold at once in the whole process, in MB: each fetch reserves its
-    # type's cap (above) before it starts and gives it back when it ends.
+    # type's cap (above) before it starts, lowers it to the response's declared size once known,
+    # and gives it back when it ends. One caller may hold at most an eighth of it, never less
+    # than the largest type cap (64 MB with the defaults).
     media_fetch_budget_mb: int = Field(
         default=512,
         ge=1,
