@@ -81,8 +81,8 @@ def _web_error(e: DeapiAPIError) -> dict[str, Any]:
                 f"(API: {e})"
             ),
         }
-    code = (e.response or {}).get("code")
-    suffix = f" (code: {code})" if isinstance(code, str) and code else ""
+    code = e.code  # bounded, like the rest of the error text
+    suffix = f" (code: {code})" if code else ""
     return {"success": False, "error": f"API error: {e}{suffix}"}
 
 

@@ -86,9 +86,21 @@ class DeapiRequestError(DeapiAPIError):
         super().__init__(message, status_code=422)
 
 
+# Longest text taken from an API error body into a tool's error (the API's message with its
+# field errors; a code or a model name: SHORT_TEXT_LENGTH). The same bound as the SDK's, so
+# an unexpected body (an HTML page, a huge field list) cannot flood a tool result or a log.
+MAX_MESSAGE_LENGTH = 2000
+SHORT_TEXT_LENGTH = 200
+
+
+def clip(text: str, limit: int = MAX_MESSAGE_LENGTH) -> str:
+    """``text`` cut to ``limit`` characters, ending in an ellipsis when it was longer."""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def _body_str(body: Optional[Dict[str, Any]], key: str) -> Optional[str]:
     value = (body or {}).get(key)
-    return value if isinstance(value, str) and value else None
+    return clip(value, SHORT_TEXT_LENGTH) if isinstance(value, str) and value else None
 
 
 def _base_message(exc: DeapiError, body: Optional[Dict[str, Any]]) -> str:
@@ -96,9 +108,9 @@ def _base_message(exc: DeapiError, body: Optional[Dict[str, Any]]) -> str:
     status = exc.status_code
     fallback = f"HTTP {status}" if status else str(exc)
     if body is None:
-        return exc.message or fallback
+        return clip(exc.message or fallback)
     message = body.get("message") or body.get("error")
-    return message if isinstance(message, str) and message else fallback
+    return clip(message) if isinstance(message, str) and message else fallback
 
 
 def _with_field_errors(message: str, exc: ValidationError) -> str:
@@ -108,7 +120,7 @@ def _with_field_errors(message: str, exc: ValidationError) -> str:
     error)"), and some endpoints answer "The given data was invalid.", leaving the
     actual cause in `errors`. The caller can only fix what it is told.
     """
-    return format_error_detail(message, exc.errors)
+    return clip(format_error_detail(message, exc.errors))
 
 
 def _rate_limited(message: str, retry_after: float, write: bool) -> str:
@@ -123,10 +135,12 @@ def _rate_limited(message: str, retry_after: float, write: bool) -> str:
 
 def _model_retired(message: str, exc: ModelRetiredError, model: Optional[str]) -> str:
     """A 410 `model_retired`: which model, since when, and what to use instead."""
-    name = f"The model '{model}'" if model else "The requested model"
-    text = f"{name} has been retired" + (f" (on {exc.retired_at})" if exc.retired_at else "") + "."
-    if exc.replacement:
-        text += f" Use '{exc.replacement}' instead."
+    name = f"The model '{clip(model, SHORT_TEXT_LENGTH)}'" if model else "The requested model"
+    retired_at = clip(exc.retired_at, SHORT_TEXT_LENGTH) if exc.retired_at else None
+    replacement = clip(exc.replacement, SHORT_TEXT_LENGTH) if exc.replacement else None
+    text = f"{name} has been retired" + (f" (on {retired_at})" if retired_at else "") + "."
+    if replacement:
+        text += f" Use '{replacement}' instead."
     else:
         text += " Pick another model from get_available_models."
     return f"{text} Nothing was charged. (API: {message})"
@@ -157,7 +171,7 @@ def _forbidden(message: str, exc: PermissionDeniedError, body: Optional[Dict[str
             "The deAPI account is suspended, so the API refuses every request. Contact deAPI "
             f"support. (API: {message})"
         )
-    return f"{message} (code: {exc.code})"
+    return f"{message} (code: {clip(str(exc.code), SHORT_TEXT_LENGTH)})"
 
 
 def api_error(
