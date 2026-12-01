@@ -88,6 +88,42 @@ mcp = FastMCP(
 )
 
 
+def _reader(server: FastMCP, fn, title: str) -> None:
+    """Register a tool that only reads: price quotes, the balance, the model list, a job's status.
+
+    It calls the deAPI API (open world) but neither starts a job nor charges the balance.
+    """
+    server.tool(
+        title=title,
+        annotations=ToolAnnotations(
+            title=title,
+            read_only_hint=True,
+            destructive_hint=False,
+            idempotent_hint=True,
+            open_world_hint=True,
+        ),
+    )(fn)
+
+
+def _job(server: FastMCP, fn, title: str) -> None:
+    """Register a tool that runs inference: it starts a job and charges the account balance.
+
+    Not read-only, because each call spends money and creates a new result; not destructive,
+    because nothing that exists is changed or deleted; not idempotent, because calling it
+    twice runs (and bills) two jobs.
+    """
+    server.tool(
+        title=title,
+        annotations=ToolAnnotations(
+            title=title,
+            read_only_hint=False,
+            destructive_hint=False,
+            idempotent_hint=False,
+            open_world_hint=True,
+        ),
+    )(fn)
+
+
 def register_core_tools(server: FastMCP) -> None:
     """Register every deAPI core tool on the given FastMCP instance.
 
@@ -96,62 +132,66 @@ def register_core_tools(server: FastMCP) -> None:
     just below, which preserves the current import-time behaviour.
     """
     # Audio & video transcription
-    server.tool()(audio_transcription)
-    server.tool()(text_to_audio)
-    server.tool()(text_to_music)
-    server.tool()(audio_transcription_price)
-    server.tool()(text_to_audio_price)
-    server.tool()(text_to_music_price)
-    server.tool()(audio_url_transcription)
-    server.tool()(audio_url_transcription_price)
-    server.tool()(video_file_transcription)
-    server.tool()(video_url_transcription)
-    server.tool()(video_file_transcription_price)
-    server.tool()(video_url_transcription_price)
-    server.tool()(audio_transcription_sync)
-    server.tool()(audio_transcription_sync_price)
+    _job(server, audio_transcription, "Transcribe audio file")
+    _job(server, text_to_audio, "Generate speech")
+    _job(server, text_to_music, "Generate music")
+    _reader(server, audio_transcription_price, "Price: audio transcription")
+    _reader(server, text_to_audio_price, "Price: speech")
+    _reader(server, text_to_music_price, "Price: music")
+    _job(server, audio_url_transcription, "Transcribe audio from URL")
+    _reader(server, audio_url_transcription_price, "Price: audio URL transcription")
+    _job(server, video_file_transcription, "Transcribe video file")
+    _job(server, video_url_transcription, "Transcribe video from URL")
+    _reader(server, video_file_transcription_price, "Price: video file transcription")
+    _reader(server, video_url_transcription_price, "Price: video URL transcription")
+    _job(server, audio_transcription_sync, "Transcribe short audio clip")
+    _reader(server, audio_transcription_sync_price, "Price: short clip transcription")
     # Image
-    server.tool()(text_to_image)
-    server.tool()(image_to_image)
-    server.tool()(image_to_text)
-    server.tool()(image_remove_background)
-    server.tool()(image_upscale)
-    server.tool()(text_to_image_price)
-    server.tool()(image_to_image_price)
-    server.tool()(image_to_text_price)
-    server.tool()(image_remove_background_price)
-    server.tool()(image_upscale_price)
+    _job(server, text_to_image, "Generate image")
+    _job(server, image_to_image, "Edit image")
+    _job(server, image_to_text, "Read text from image (OCR)")
+    _job(server, image_remove_background, "Remove image background")
+    _job(server, image_upscale, "Upscale image")
+    _reader(server, text_to_image_price, "Price: image generation")
+    _reader(server, image_to_image_price, "Price: image edit")
+    _reader(server, image_to_text_price, "Price: OCR")
+    _reader(server, image_remove_background_price, "Price: background removal")
+    _reader(server, image_upscale_price, "Price: image upscale")
     # Video
-    server.tool()(text_to_video)
-    server.tool()(image_to_video)
-    server.tool()(audio_to_video)
-    server.tool()(image_to_video_price)
-    server.tool()(text_to_video_price)
-    server.tool()(audio_to_video_price)
-    server.tool()(video_description)
-    server.tool()(video_description_price)
-    server.tool()(video_upscale)
-    server.tool()(video_upscale_price)
+    _job(server, text_to_video, "Generate video")
+    _job(server, image_to_video, "Animate image into video")
+    _job(server, audio_to_video, "Generate video from audio")
+    _reader(server, image_to_video_price, "Price: image to video")
+    _reader(server, text_to_video_price, "Price: video generation")
+    _reader(server, audio_to_video_price, "Price: audio to video")
+    _job(server, video_description, "Describe video")
+    _reader(server, video_description_price, "Price: video description")
+    _job(server, video_upscale, "Upscale video")
+    _reader(server, video_upscale_price, "Price: video upscale")
     # Web search and page contents
-    server.tool()(web_search)
-    server.tool()(web_search_price)
-    server.tool()(web_contents)
-    server.tool()(web_contents_price)
+    _job(server, web_search, "Search the web")
+    _reader(server, web_search_price, "Price: web search")
+    _job(server, web_contents, "Read web pages")
+    _reader(server, web_contents_price, "Price: reading web pages")
     # Embedding
-    server.tool()(text_to_embedding)
-    server.tool()(text_to_embedding_price)
+    _job(server, text_to_embedding, "Create text embeddings")
+    _reader(server, text_to_embedding_price, "Price: embeddings")
     # Prompt booster
-    server.tool()(prompt_booster)
-    server.tool()(prompt_booster_price)
+    _job(server, prompt_booster, "Improve a prompt")
+    _reader(server, prompt_booster_price, "Price: prompt improvement")
     # Utility
-    server.tool()(get_balance)
-    server.tool()(get_available_models)
-    server.tool()(check_job_status)
+    _reader(server, get_balance, "Check balance")
+    _reader(server, get_available_models, "List available models")
+    _reader(server, check_job_status, "Check job status")
     # Account and API keys. Reading changes nothing. The key management tools are
     # destructive when DEAPI_KEY_MANAGEMENT_TOOLS is on (clients then ask the user first);
     # off, they only return the dashboard link, so they are marked read-only.
     for reader in ACCOUNT_READ_TOOLS:
-        server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))(reader)
+        server.tool(
+            annotations=ToolAnnotations(
+                read_only_hint=True, destructive_hint=False, open_world_hint=True
+            )
+        )(reader)
     from .config import settings as deapi_settings
 
     managing = deapi_settings.key_management_tools

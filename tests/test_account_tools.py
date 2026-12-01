@@ -180,3 +180,28 @@ def test_date_and_id_parameters_are_validated_in_the_schema():
     assert any("pattern" in o for o in usage.get("anyOf", [usage]))
     key_id = tools["delete_api_key"].parameters["properties"]["key_id"]
     assert key_id.get("minimum") == 1
+
+
+def test_every_tool_has_a_title_and_explicit_hints():
+    """Directories (ChatGPT, Claude, Glama) require a title and explicit hints on every tool."""
+    tools = _tools()
+    assert len(tools) == 54
+    for name, tool in tools.items():
+        hints = tool.annotations
+        assert hints is not None, name
+        assert hints.read_only_hint is not None, name
+        assert hints.destructive_hint is not None, name
+        assert hints.open_world_hint is True, name
+        assert len(name) <= 64, name
+    core = {n: t for n, t in tools.items() if t.annotations.title}
+    assert len(core) == 45
+    for name, tool in core.items():
+        assert tool.title == tool.annotations.title, name
+        # price quotes and lookups read; everything else runs a billed job
+        reads = name.endswith("_price") or name in {
+            "get_balance",
+            "get_available_models",
+            "check_job_status",
+        }
+        assert tool.annotations.read_only_hint is reads, name
+        assert tool.annotations.destructive_hint is False, name
