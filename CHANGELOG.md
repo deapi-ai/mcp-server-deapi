@@ -3,6 +3,29 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## 0.11.0
+
+Every tool now has a title and explicit annotations, which MCP clients and directories use to
+decide how to present a tool and whether to ask before calling it. Tool names, parameters,
+results and prices are unchanged; only what `tools/list` returns changes.
+
+### Changed
+- Every tool has a title (for example "Generate video", "Price: OCR", "Check balance"), which
+  clients can show instead of the function name.
+- Every tool sets `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`:
+  - price quotes, `get_balance`, `get_available_models`, `check_job_status` and the account
+    reads are read-only, not destructive and idempotent;
+  - tools that run a job are not read-only (each call is billed and creates a new result), not
+    destructive (nothing that exists is changed) and not idempotent (two calls run and bill two
+    jobs);
+  - `openWorldHint` is true for `web_search` and for every tool that takes a URL: a file or
+    page the API fetches, or a `webhook_url` it posts the result to. Tools confined to the
+    account, its jobs and the model catalogue set it to false;
+  - the API key tools keep their read-only and destructive hints (destructive only with
+    `DEAPI_KEY_MANAGEMENT_TOOLS` on) and now set `openWorldHint` to false.
+- Clients that decide from these hints whether to ask before a call may stop asking for price
+  quotes and lookups, and treat the job tools as actions that write.
+
 ## 0.10.0
 
 The server now talks to deAPI only through the deAPI Python SDK's public API (`deapi-sdk` 0.8),
