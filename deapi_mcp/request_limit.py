@@ -8,10 +8,51 @@ without its body being read. This is a limit of this server (``DEAPI_MAX_REQUEST
 the API.
 """
 
+import logging
+from contextvars import ContextVar
+
+from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .config import settings
+
+# Set in the request's context when this middleware stops reading a body at the cap.
+_body_cut: ContextVar[bool] = ContextVar("deapi_mcp_body_cut", default=False)
+
+# The MCP library's Streamable HTTP transport logs a body it could not read in full (the
+# client "disconnected") as an error with a traceback.
+MCP_TRANSPORT_LOGGER = "mcp.server.streamable_http"
+
+
+def _is_disconnect(error: BaseException | None) -> bool:
+    seen = 0
+    while error is not None and seen < 10:
+        if isinstance(error, ClientDisconnect):
+            return True
+        error = error.__cause__ or error.__context__
+        seen += 1
+    return False
+
+
+class CutBodyLogFilter(logging.Filter):
+    """Drop the MCP library's error record for a body this middleware cut at the cap.
+
+    The caller already got 413; the library only sees the body end early. Any other record,
+    including a disconnect this middleware did not cause, passes unchanged.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if record.exc_info else None
+        return not (_body_cut.get() and _is_disconnect(error))
+
+
+def install_cut_body_log_filter() -> None:
+    """Add :class:`CutBodyLogFilter` to the MCP transport's logger, once."""
+    log = logging.getLogger(MCP_TRANSPORT_LOGGER)
+    if not any(isinstance(f, CutBodyLogFilter) for f in log.filters):
+        log.addFilter(CutBodyLogFilter())
+
 
 MCP_PATH = "/mcp"
 _MB = 1024 * 1024
@@ -74,6 +115,7 @@ class RequestBodyLimitMiddleware:
                 received += len(message.get("body", b""))
                 if received > limit:
                     stopped = True
+                    _body_cut.set(True)
                     if not started:
                         started = True
                         await _too_large()(scope, receive, send)

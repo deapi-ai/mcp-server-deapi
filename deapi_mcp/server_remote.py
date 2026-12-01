@@ -25,7 +25,7 @@ from .fastmcp_auth import (
     OAuthCorsMiddleware,
 )
 from .icons import WEBSITE_URL, favicon, mcp_icons, sized_icon
-from .request_limit import RequestBodyLimitMiddleware
+from .request_limit import RequestBodyLimitMiddleware, install_cut_body_log_filter
 
 # Import tool functions
 from .tools.account import MANAGEMENT_TOOLS as ACCOUNT_MANAGEMENT_TOOLS
@@ -452,6 +452,9 @@ def quiet_http_client_logs() -> None:
         log = logging.getLogger(name)
         if log.level < logging.WARNING:
             log.setLevel(logging.WARNING)
+    # A /mcp body cut at the size cap is answered with 413; the MCP library's error record
+    # (with a traceback) for the body ending early is dropped.
+    install_cut_body_log_filter()
 
 
 def configure_logging() -> None:

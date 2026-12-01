@@ -92,7 +92,8 @@ parameter and result changes are listed below.
 - Request bodies on `/mcp` are capped by one setting, `DEAPI_MAX_REQUEST_MB` (MiB, default and
   maximum 4, the limit the MCP library under this server already applied): a larger declared
   size is refused with 413 at once, and a body is otherwise counted as it is read and refused as
-  soon as it passes the cap. Nothing is read ahead of authentication. Media sent inline (data
+  soon as it passes the cap. Nothing is read ahead of authentication. A body stopped at the cap
+  is answered with 413 and leaves no error traceback in the server log. Media sent inline (data
   URIs, base64) travel in that body, so about 3 MB of media fit in one request, as before;
   larger files go by URL (up to 10 MB per image, 20 MB per audio file, 50 MB per video, 75 MB
   per call).

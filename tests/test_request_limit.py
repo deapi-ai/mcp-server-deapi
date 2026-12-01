@@ -141,3 +141,81 @@ async def test_an_unauthenticated_request_is_refused_without_reading_its_body(ap
     start = next(m for m in sent if m["type"] == "http.response.start")
     assert start["status"] == 401
     assert pulled == []
+
+
+# --- the MCP library's log of a body cut at the cap ------------------------------------------
+
+
+def _record(error):
+    import logging
+    import sys
+
+    try:
+        raise error
+    except BaseException:
+        exc_info = sys.exc_info()
+    return logging.LogRecord(
+        "mcp.server.streamable_http",
+        logging.ERROR,
+        __file__,
+        1,
+        "Error handling POST request",
+        (),
+        exc_info,
+    )
+
+
+def test_the_filter_drops_only_a_disconnect_after_a_cut():
+    from contextvars import copy_context
+
+    from starlette.requests import ClientDisconnect
+
+    from deapi_mcp import request_limit
+
+    log_filter = request_limit.CutBodyLogFilter()
+    # not cut: every record passes, a disconnect included
+    assert log_filter.filter(_record(ClientDisconnect()))
+    assert log_filter.filter(_record(RuntimeError("boom")))
+
+    def after_cut():
+        request_limit._body_cut.set(True)
+        return (
+            log_filter.filter(_record(ClientDisconnect())),
+            log_filter.filter(_record(RuntimeError("boom"))),
+        )
+
+    dropped_disconnect, kept_other = copy_context().run(after_cut)
+    assert dropped_disconnect is False
+    assert kept_other is True
+
+
+def test_the_filter_is_installed_once():
+    import logging
+
+    from deapi_mcp.request_limit import (
+        MCP_TRANSPORT_LOGGER,
+        CutBodyLogFilter,
+        install_cut_body_log_filter,
+    )
+    from deapi_mcp.server_remote import quiet_http_client_logs
+
+    quiet_http_client_logs()
+    install_cut_body_log_filter()
+    quiet_http_client_logs()
+    filters = logging.getLogger(MCP_TRANSPORT_LOGGER).filters
+    assert sum(isinstance(f, CutBodyLogFilter) for f in filters) == 1
+
+
+def test_a_body_cut_at_the_cap_logs_no_error_traceback(app_client, auth_headers, one_mb, caplog):
+    import logging
+
+    def chunks():
+        for _ in range(3):
+            yield b"x" * (MB // 2)
+
+    caplog.set_level(logging.DEBUG)
+    headers = {k: v for k, v in auth_headers.items() if k.lower() != "content-length"}
+    response = app_client.post("/mcp", headers=headers, content=chunks())
+    assert response.status_code == 413
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert not [r for r in errors if "Error handling POST request" in r.getMessage()]
