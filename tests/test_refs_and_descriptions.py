@@ -13,11 +13,12 @@ import pytest
 
 from deapi_mcp.middleware import (
     INFERENCE_TYPE_TO_TOOLS,
-    _cache,
-    _fetch_and_index_models,
     _format_model_info,
+    build_enrichments,
+    models_by_tool,
 )
-from deapi_mcp.schemas import ModelInfo, ModelsResponse, ToolResult
+from deapi_mcp.schemas import ModelInfo, ToolResult
+from tests.golden_harness import fake_deapi
 
 
 def b64(mime: str, raw: bytes) -> str:
@@ -25,7 +26,7 @@ def b64(mime: str, raw: bytes) -> str:
 
 
 IMG_A = b64("image/png", b"image-a")
-IMG_B = b64("image/png", b"image-b")
+IMG_B = b64("image/png", b"image-bb")
 VID = b64("video/mp4", b"video")
 AUD = b64("audio/mpeg", b"audio")
 
@@ -98,32 +99,39 @@ def make_client():
     client = AsyncMock()
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
-    job = MagicMock()
-    job.data.request_id = "job-1"
-    client.submit_job = AsyncMock(return_value=job)
-    client.calculate_price = AsyncMock(return_value={"data": {"price": 0.25}})
+    client.submit = AsyncMock(return_value="job-1")
+    client.quote = AsyncMock(return_value={"price": 0.25})
     return client
 
 
 @contextmanager
 def patched_video(result=None):
-    """Run a deapi_mcp.tools.video tool against a mock client; yields the client."""
-    client = make_client()
+    """Run a deapi_mcp.tools.video tool against a fake deAPI; yields it (polling stubbed)."""
     polling = MagicMock()
     polling.poll_until_complete = AsyncMock(
         return_value=result or ToolResult(success=True, result_url="https://r/v.mp4")
     )
     with (
-        patch("deapi_mcp.tools.video.get_client", return_value=client),
+        fake_deapi("tok-video") as api,
         patch("deapi_mcp.tools.video.PollingManager", return_value=polling),
-        patch("deapi_mcp.tools.video.ensure_model_cache", new=AsyncMock()),
+        patch("deapi_mcp.tools.video.ensure_model_cache", new=AsyncMock(), create=True),
     ):
-        yield client
+        yield api
 
 
-def file_fields(client) -> list:
+def job_request(api) -> dict:
+    """The job request the tool sent (its only POST)."""
+    (job,) = [r for r in api.requests if r["method"] == "POST"]
+    return job
+
+
+def file_fields(api) -> list:
     """The multipart field names, in the order they were sent."""
-    return [name for name, _ in client.submit_job.call_args.kwargs["files"]]
+    return [f["field"] for f in job_request(api).get("files", [])]
+
+
+def nothing_submitted(api) -> bool:
+    return not [r for r in api.requests if r["method"] == "POST"]
 
 
 # =============================================================================
@@ -146,16 +154,16 @@ class TestImageToVideoReferences:
             )
 
         assert result["success"] is True
-        kwargs = client.submit_job.call_args.kwargs
-        assert kwargs["endpoint"] == "videos/animations"
+        assert job_request(client)["path"] == "videos/animations"
+        # Each part is numbered in its list's order (the SDK sends ref_images[0], [1], ...).
         assert file_fields(client) == [
-            "ref_images[]",
-            "ref_images[]",
-            "ref_videos[]",
-            "ref_audios[]",
+            "ref_images[0]",
+            "ref_images[1]",
+            "ref_videos[0]",
+            "ref_audios[0]",
         ]
-        images = [f for name, f in kwargs["files"] if name == "ref_images[]"]
-        assert [f[1].getvalue() for f in images] == [b"image-a", b"image-b"]
+        sizes = [f["size"] for f in job_request(client)["files"][:2]]
+        assert sizes == [len(b"image-a"), len(b"image-bb")]
         assert "first_frame_image" not in file_fields(client)
 
     async def test_keyframe_mode_is_unchanged(self):
@@ -185,19 +193,19 @@ class TestImageToVideoReferences:
 
         assert result["success"] is False
         assert needle in result["error"]
-        client.submit_job.assert_not_called()
+        assert nothing_submitted(client)
 
 
 class TestImageToVideoPriceRefCounts:
     async def test_counts_are_forwarded(self):
         from deapi_mcp.tools.video import image_to_video_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             await image_to_video_price(
                 model=MINIMAX.slug, ref_images_count=3, ref_videos_count=1, ref_audios_count=2
             )
 
-        body = client.calculate_price.call_args.kwargs["json_data"]
+        body = api.fields("videos/animations/price")
         assert body["ref_images_count"] == 3
         assert body["ref_videos_count"] == 1
         assert body["ref_audios_count"] == 2
@@ -205,10 +213,10 @@ class TestImageToVideoPriceRefCounts:
     async def test_counts_left_out_when_unset_or_zero(self):
         from deapi_mcp.tools.video import image_to_video_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             await image_to_video_price(model=LTX25.slug, ref_images_count=0)
 
-        body = client.calculate_price.call_args.kwargs["json_data"]
+        body = api.fields("videos/animations/price")
         assert not any(key.startswith("ref_") for key in body)
 
 
@@ -231,10 +239,10 @@ class TestVideoDescription:
                 include_metadata=True,
             )
 
-        kwargs = client.submit_job.call_args.kwargs
-        assert kwargs["endpoint"] == "videos/descriptions"
-        assert kwargs["files"] is None
-        assert kwargs["data"] == {
+        job = job_request(client)
+        assert job["path"] == "videos/descriptions"
+        assert "files" not in job
+        assert job["form"] == {
             "model": "Marlin_2B",
             "video_url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
             "preset": "detail",
@@ -251,10 +259,9 @@ class TestVideoDescription:
         with patched_video(ToolResult(success=True, result_url="u")) as client:
             await video_description(model=MARLIN.slug, video_file=VID)
 
-        kwargs = client.submit_job.call_args.kwargs
-        assert list(kwargs["files"]) == ["video_file"]
-        assert "video_url" not in kwargs["data"]
-        assert "preset" not in kwargs["data"]  # unset: the API pins the model default
+        assert file_fields(client) == ["video_file"]
+        assert "video_url" not in job_request(client)["multipart"]
+        assert "preset" not in job_request(client)["multipart"]  # unset: the model default
 
     async def test_uses_video_polling(self):
         from deapi_mcp.tools.video import video_description
@@ -287,7 +294,7 @@ class TestVideoDescription:
 
         assert result["success"] is False
         assert needle in result["error"]
-        client.submit_job.assert_not_called()
+        assert nothing_submitted(client)
 
     async def test_rejects_an_unknown_preset_by_signature(self):
         """The preset is a closed enum on the API; the tool schema says so up front."""
@@ -305,15 +312,13 @@ class TestVideoDescriptionPrice:
     async def test_duration_with_platform(self):
         from deapi_mcp.tools.video import video_description_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             result = await video_description_price(
                 model=MARLIN.slug, duration_seconds=600, platform="tiktok", preset="fast"
             )
 
-        assert result == {"success": True, "price": {"price": 0.25}}
-        kwargs = client.calculate_price.call_args.kwargs
-        assert kwargs["endpoint"] == "videos/descriptions/price"
-        assert kwargs["data"] == {
+        assert result == {"success": True, "price": {"price": 0.0123, "is_estimated": False}}
+        assert api.last("videos/descriptions/price")["form"] == {
             "model": "Marlin_2B",
             "preset": "fast",
             "duration_seconds": "600",
@@ -323,20 +328,19 @@ class TestVideoDescriptionPrice:
     async def test_url_source(self):
         from deapi_mcp.tools.video import video_description_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             await video_description_price(model=MARLIN.slug, video_url="https://youtu.be/x")
 
-        kwargs = client.calculate_price.call_args.kwargs
-        assert kwargs["data"]["video_url"] == "https://youtu.be/x"
-        assert kwargs["files"] is None
+        assert api.fields("videos/descriptions/price")["video_url"] == "https://youtu.be/x"
+        assert api.files("videos/descriptions/price") == []
 
     async def test_file_source(self):
         from deapi_mcp.tools.video import video_description_price
 
-        with patched_video() as client:
+        with fake_deapi("tok-refs") as api:
             await video_description_price(model=MARLIN.slug, video_file=VID)
 
-        assert list(client.calculate_price.call_args.kwargs["files"]) == ["video_file"]
+        assert [f["field"] for f in api.files("videos/descriptions/price")] == ["video_file"]
 
     @pytest.mark.parametrize(
         "kwargs,needle",
@@ -354,7 +358,7 @@ class TestVideoDescriptionPrice:
 
         assert result["success"] is False
         assert needle in result["error"]
-        client.calculate_price.assert_not_called()
+        assert nothing_submitted(client)
 
 
 # =============================================================================
@@ -381,24 +385,12 @@ class TestEnrichment:
         assert "presets: fast|balanced|detail" in line
         assert "video≤7200s" in line
 
-    async def test_model_with_both_description_types_is_listed_once(self):
-        client = AsyncMock()
-        client.get_models = AsyncMock(return_value=ModelsResponse(data=[MARLIN]))
-        client.__aenter__ = AsyncMock(return_value=client)
-        client.__aexit__ = AsyncMock(return_value=False)
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=client):
-            await _fetch_and_index_models()
-
-        try:
-            for tool in ("video_description", "video_description_price"):
-                assert [m.slug for m in _cache.tool_models[tool]] == ["Marlin_2B"]
-                assert _cache.enrichments[tool].count("Marlin_2B") == 1
-        finally:
-            _cache.tool_models.clear()
-            _cache.models_by_slug.clear()
-            _cache.enrichments.clear()
-            _cache.last_fetched = None
+    def test_model_with_both_description_types_is_listed_once(self):
+        tools = models_by_tool([MARLIN])
+        enrichments = build_enrichments([MARLIN])
+        for tool in ("video_description", "video_description_price"):
+            assert [m.slug for m in tools[tool]] == ["Marlin_2B"]
+            assert enrichments[tool].count("Marlin_2B") == 1
 
 
 def test_every_mapped_tool_is_registered():

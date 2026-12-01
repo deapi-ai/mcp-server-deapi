@@ -137,13 +137,6 @@ def test_ipv4_inside_ipv6_is_judged_as_itself(ip):
 # --- upload limits ---------------------------------------------------------------------------
 
 
-def test_per_type_caps_follow_the_api_and_the_global_limit(monkeypatch):
-    assert u.upload_cap(u.MAX_IMAGE_BYTES) == 10 * 1024 * 1024
-    assert u.upload_cap(u.MAX_VIDEO_BYTES) == 50 * 1024 * 1024
-    monkeypatch.setattr(settings, "max_upload_mb", 20)
-    assert u.upload_cap(u.MAX_VIDEO_BYTES) == 20 * 1024 * 1024
-
-
 def test_one_call_cannot_upload_more_than_the_global_limit(monkeypatch):
     import io
 
@@ -173,12 +166,38 @@ async def test_media_lists_are_bounded_in_the_tool_schema():
 # --- deAPI client ------------------------------------------------------------------------------
 
 
-async def test_job_id_stays_one_path_segment():
-    client = deapi_client.DeapiClient(api_token="k" * 20)
-    client._request = AsyncMock(return_value={"data": {"status": "pending"}})
-    await client.get_job_status("../../v1/account/balance?x=1#y")
-    endpoint = client._request.call_args.kwargs["endpoint"]
-    assert endpoint == "jobs/..%2F..%2Fv1%2Faccount%2Fbalance%3Fx%3D1%23y"
+@pytest.mark.parametrize(
+    "job_id", [".", "..", "../../v1/account/balance", "a/b", "a?x=1", "a#b", "", "-a", "a" * 129]
+)
+async def test_a_job_id_that_is_not_a_plain_id_is_refused_before_any_request(job_id):
+    from tests.golden_harness import fake_deapi
+
+    with fake_deapi("k" * 20) as api:
+        async with deapi_client.DeapiClient(api_token="k" * 20) as client:
+            with pytest.raises(deapi_client.DeapiRequestError):
+                await client.get_job_status(job_id)
+    assert api.requests == []
+
+
+@pytest.mark.parametrize("wait_seconds", [None, 10])
+async def test_check_job_status_refuses_an_id_that_is_not_a_plain_id(wait_seconds):
+    from deapi_mcp.tools.utility import check_job_status
+    from tests.golden_harness import fake_deapi
+
+    with fake_deapi("k" * 20) as api:
+        out = await check_job_status("..", wait_seconds=wait_seconds)
+    assert out["success"] is False and "Invalid job_id" in out["error"]
+    assert api.requests == []
+
+
+async def test_a_uuid_job_id_is_read_as_one_path_segment():
+    from tests.golden_harness import fake_deapi
+
+    job_id = "7f0c1b0e-3c1d-4d55-9a8e-2b51d1f0a001"
+    with fake_deapi("k" * 20) as api:
+        async with deapi_client.DeapiClient(api_token="k" * 20) as client:
+            await client.get_job_status(job_id)
+    assert [r["path"] for r in api.requests] == [f"jobs/{job_id}"]
 
 
 async def test_the_shared_client_keeps_no_cookies():

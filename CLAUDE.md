@@ -41,15 +41,17 @@ The primary server is `deapi_mcp/server_remote.py` — a Streamable HTTP MCP ser
 2. Authenticated token is stored in `current_deapi_token` ContextVar (`deapi_mcp/auth.py`)
 3. A plain key (not a JWT) is checked once against the API by `key_verifier.py`; a key the API refuses gets 401 at connect, and `/token` answers `invalid_client` for it. A 401 from deAPI on a real call marks the key refused, so a JWT carrying it is refused too (memory read, no probe)
 4. Tools call `get_client()` from `deapi_mcp/deapi_client.py` which reads the token from the ContextVar
-5. Token is forwarded as Bearer auth to the deAPI REST API
+5. The client builds the deAPI SDK's `AsyncDeapiClient` for that token, which sends it as Bearer auth to the deAPI REST API
 
 ### Core Modules
 
-- **`deapi_mcp/deapi_client.py`** - Async HTTP client (`DeapiClient`) with auth forwarding; HTTP and retries are delegated to the deAPI SDK's transport (`deapi-sdk`) over one shared connection pool, with the token sent per request
+- **`deapi_mcp/deapi_client.py`** - `DeapiClient`, the client of one tool call: the deAPI SDK's public `AsyncDeapiClient` (`client.sdk`) for the caller's token, over one shared connection pool and one shared `ModelCardCache` (`CARDS`). `submit()` sends a job with an SDK method (caller's webhook, or this server's own) and returns its id; `quote()` returns a price's fields; `call()` wraps any other SDK call; `request()` is the SDK's raw path for what it has no method for. Rate limits: one retry for a write, at most 5 s of Retry-After (longer fails at once)
+- **`deapi_mcp/api_errors.py`** - `api_error()`: the one translation of the SDK's typed errors (401, 403 by reason, 410 retired model, 422 with every field, 429) into the `DeapiAPIError` text the tools return
 - **`deapi_mcp/polling_manager.py`** - Smart adaptive polling for async job completion
 - **`deapi_mcp/schemas.py`** - Pydantic models from the OpenAPI spec
 - **`deapi_mcp/config.py`** - Configuration via environment variables (prefix: `DEAPI_`)
-- **`deapi_mcp/middleware.py`** - Model cache middleware that enriches tool descriptions with available models
+- **`deapi_mcp/middleware.py`** - The cards of the current call (`ensure_model_cache`, `get_cached_model`, read from the SDK's catalogue cache) and the middleware that enriches tool descriptions with available models
+- **`deapi_mcp/request_limit.py`** - The size cap on `/mcp` request bodies (`DEAPI_MAX_REQUEST_MB`, default and maximum 4 MiB, the MCP library's own limit: inline base64 media up to about 3 MB, larger by URL; 413 at once for a declared `Content-Length` over it, else counted as the app reads the body, never read ahead of authentication); the outermost middleware
 - **`deapi_mcp/key_verifier.py`** - Checks a plain API key (Bearer or OAuth `client_secret`) with one free `GET account/balance`; verdict cached under an HMAC of the key (valid 10 min, invalid 60 s, unknown 15 s), one probe per key at a time. Only a 401 rejects; 5xx, 429 and timeouts let the key through. Off with `DEAPI_VERIFY_API_KEYS=false`
 - **`deapi_mcp/landing.py`** - The setup page at `GET /`: static HTML, inline CSS and one small inline script (copy buttons, hidden without it) allowed by their hashes in the CSP; endpoint from `PUBLIC_BASE_URL`, tool list from the registry (`list_tools(run_middleware=False)`). Keep client snippets in step with the clients' docs
 - **`deapi_mcp/oauth_clients.py`** - Public OAuth clients: stateless DCR (`POST /register`; the `client_id` is HMAC-signed metadata) and Client ID Metadata Documents (fetched with `safe_fetch`, no redirects, 5 kB, cached 5 min). Every registration is public (`none`); extra grants are ignored. Redirect URIs match exactly; loopback `http` on any port, and the query may be left out (one that is sent must match)
@@ -70,7 +72,7 @@ Tools are organized by category:
 - `utility.py` - Balance, models, job status (3 tools)
 - `account.py` - Account, usage, payments and API keys (9 tools). The three that create, change and delete keys act only with `DEAPI_KEY_MANAGEMENT_TOOLS=true` (then annotated destructive); off, they return the dashboard link and change nothing
 - `prompt.py` - Prompt enhancement tools (2 tools, registered in `server_remote.py`)
-- `_price_helpers.py` - Resolves unset parameters from the model card, for price and generation tools alike
+- `_price_helpers.py` - Reads the model card for what the tools decide on top of the SDK's card defaults (music's pinned steps/guidance and format, a TTS model's mode)
 
 ### Key Patterns
 
@@ -78,25 +80,44 @@ Tools are organized by category:
 - **Stateless transport**: `stateless_http=True`: no `Mcp-Session-Id`, `GET /mcp` answers 405, any replica serves any request
 - **Async polling**: `PollingManager` polls job status with type-specific strategies (audio: 1-5s, image: 2-8s, video: 5-30s)
 - **Error handling**: `DeapiAPIError` for API errors; tools always return `{"success": bool, "error"?: str, "result_url"?: str, "job_id"?: str}`
-- **Model cache**: Per account — accounts see different models, so each deAPI token has its own catalogue (keyed by an HMAC of the token, LRU-bounded, TTL 300 s, in process memory). Middleware enriches `tools/list` from the caller's catalogue. Tools call `ensure_model_cache(model=model)`: a slug missing from a fresh catalogue refetches it, at most once per 30 s
+- **Model cache**: the SDK's `ModelCardCache`, one per process (`deapi_client.CARDS`). Per account — accounts see different models, so each token has its own catalogue (keyed by an HMAC of the token, LRU-bounded to 256 accounts, TTL `DEAPI_MODEL_CACHE_TTL`, a failed fetch retried after 300 s). The SDK's card defaults, the tool descriptions and `get_available_models` all read it, so a tool call fetches the catalogue at most once and a warm call never. Tools that read a card themselves call `ensure_model_cache(model=model)`: a slug missing from the catalogue refetches it, at most once per 30 s
 - **Long jobs**: one tool call waits at most `DEAPI_TOOL_MAX_WAIT` (45 s; many MCP clients drop a call at 60 s). A job still running then returns `success: true, done: false, job_id`, and `check_job_status(job_id, wait_seconds)` resumes the wait
 - **Graceful drain**: on SIGTERM uvicorn lets in-flight tool calls finish for up to `MCP_GRACEFUL_SHUTDOWN_SECONDS` (930 s). `create_app()` disables sse-starlette's automatic drain on purpose, since every tool call answers as an SSE stream
 - **Webhooks**: two independent features. Callers may pass `webhook_url`/`webhook_secret` to any generation tool (validated once in `DeapiClient.submit_job`); the API notifies *their* systems. Separately, with `DEAPI_WEBHOOKS_INTERNAL` the server registers itself and the poller waits on the callback instead of sleeping, polling only every `webhook_fallback_poll_interval` as a safety net. The API takes one webhook per job, so a caller's URL wins and that job polls normally. The callback is a wake-up signal only — the tool always makes one final `get_job_status()`, because the webhook payload carries `result_url` but not inline `result`
-- **Card-driven defaults**: `steps`, `fps`, `frames`, `width`, `height` and `guidance` have no fixed defaults in the tools — the API requires them and validates them against the model card, and no single number suits every model (Flux1schnell caps `steps` at 10, Ltxv fixes `fps` at 30, Ltx2 at 24). Generation tools call `ensure_model_cache()` then `resolve_from_card()`; price tools use `resolve_generation_params()`, which also guesses when the card is silent
-- **Form booleans**: a multipart field is a string, and the API's form validation accepts only `"1"`/`"0"` for a boolean field — always render with `form_bool()` from `deapi_mcp/utils.py`
+- **Card-driven defaults**: `steps`, `fps`, `frames`, `width`, `height` (and TTS voice/lang/format, music format/steps/guidance, an upscale's scale) have no fixed defaults in the tools — the API requires them and validates them against the model card, and no single number suits every model (Flux1schnell caps `steps` at 10, Ltxv fixes `fps` at 30, Ltx2 at 24). The tools leave them unset and the SDK's typed methods fill them from the card, for a job and its quote alike; nothing is guessed when the card is silent. `guidance` is sent only when the caller sets it. An image edit gets no width/height unless given (it keeps the source size)
+- **Form booleans**: a multipart field is a string, and the API's form validation accepts only `"1"`/`"0"` for a boolean field — the SDK's typed methods render them; a hand-built form uses the SDK's `form_bool()`
+- **Uploads**: the `prepare_*_upload*` helpers in `deapi_mcp/utils.py` fetch (public hosts only, within the media fetch caps) or decode an input; `sdk_file()` hands the result to an SDK method as `(filename, content, content_type)`
+
+## New endpoints: SDK first
+
+A new endpoint, a new field or a change in how the API behaves lands in the deAPI Python
+SDK (`deapi-sdk`) first: its typed method, its card defaults, its error type. This server
+then calls that SDK method and keeps only what is its own: polling with progress and the
+webhook wake-up (`polling_manager`), handing back a job that is still running, the result
+shape for the agent, the sign-in screens, tool descriptions and annotations.
+
+- Only the SDK's public API (`from deapi_sdk import ...`, names in `deapi_sdk.__all__`);
+  never a private module (`deapi_sdk._client`, ...), in code or in a test patch.
+  `tests/test_sdk_public_api.py` checks it.
+- No hard-coded API limits (lengths, sizes, counts, prices): the API's 422 says what it
+  refused. Only trivial lower bounds, or a value the card pins (`min == max`).
+- An endpoint, option or answer the SDK does not have yet goes through
+  `client.request()` (the SDK's public raw path), with a `# TODO(sdk): <what is missing>`
+  comment at the call. Remove it when the SDK method exists. (The account and key tools
+  also use it, on purpose: they return the API's fields unchanged.)
 
 ## Adding New Tools
 
-1. Check the OpenAPI spec at https://docs.deapi.ai/ for endpoint details
+1. Check the OpenAPI spec at https://docs.deapi.ai/ for endpoint details, and the SDK for its method (add it there first, see above)
 2. Add request/response schemas to `deapi_mcp/schemas.py` if needed
 3. Create tool function in the appropriate file under `deapi_mcp/tools/`
 4. Register in `register_core_tools()` in `deapi_mcp/server_remote.py` with `server.tool()(your_function)` — registration is call-style, NOT the `@mcp.tool()` decorator
 5. Tool must:
    - NOT accept `deapi_api_token` parameter (handled by server auth)
-   - Use `get_client()` to get the authenticated client
+   - Use `get_client()` to get the authenticated client, and call the SDK inside it: `client.submit(...)` for a job, `client.quote(...)` for a price, `async with client.call(...)` for anything else
    - Use `PollingManager` for async jobs
    - Return dict with `success`, `error` (if failed), `result_url`/`result`, `job_id`
-6. Add tests in `tests/`
+6. Add tests in `tests/`, including a scenario in `tests/golden_harness.py` (regenerate with `GOLDEN_UPDATE=1`)
 7. Update README.md with new tool documentation
 
 ## Configuration
@@ -110,8 +131,26 @@ DEAPI_API_BASE_URL=https://api.deapi.ai
 DEAPI_API_VERSION=v2
 DEAPI_HTTP_TIMEOUT=30.0
 DEAPI_MAX_RETRIES=3
-# Media one tool call uploads, in MB (all its files; deAPI's own request cap is 75 MB)
+# Media one tool call uploads, in MB (all its files): this server's own limit
 DEAPI_MAX_UPLOAD_MB=75
+# Largest media file fetched from a URL, by type, in MB: server limits
+DEAPI_MAX_IMAGE_FETCH_MB=10
+DEAPI_MAX_AUDIO_FETCH_MB=20
+DEAPI_MAX_VIDEO_FETCH_MB=50
+# Media fetches per caller at once, seconds to wait for a slot, seconds per fetch, and the
+# slowest average speed (kB/s) a fetch may keep after its first 5 s
+DEAPI_MAX_MEDIA_FETCHES_PER_CALLER=4
+DEAPI_MEDIA_FETCH_SLOT_WAIT=10
+DEAPI_MEDIA_FETCH_TIMEOUT=30
+DEAPI_MEDIA_FETCH_MIN_KBPS=32
+# Media fetches at once in the whole process, the memory (MB) they may reserve together (one
+# caller at most an eighth of it, never less than the largest type cap), and the threads
+# resolving media host names
+DEAPI_MAX_MEDIA_FETCHES=64
+DEAPI_MEDIA_FETCH_BUDGET_MB=256
+DEAPI_MEDIA_DNS_THREADS=32
+# Largest request body on /mcp, in MiB (at most 4): inline base64 media up to about 3 MB
+DEAPI_MAX_REQUEST_MB=4
 
 # Check plain API keys against deAPI at connect (deapi_mcp/key_verifier.py)
 DEAPI_VERIFY_API_KEYS=true
@@ -165,7 +204,8 @@ through the private channel in `SECURITY.md`, never public issues.
 ## Testing Notes
 
 - pytest-asyncio in AUTO mode (no `@pytest.mark.asyncio` decorator needed)
-- Fixtures in `tests/conftest.py`: `mock_deapi_client`, `mock_context`, `sample_*_response`
+- Fixtures in `tests/conftest.py`: `fake_api` (a fake deAPI on the HTTP layer, from `tests/golden_harness.py`: read what a tool sent with `fake_api.fields(path)` / `files(path)`), `mock_context`, `sample_*_response`
+- Golden results: `tests/test_golden_tools.py` replays every tool against the fake deAPI and compares the requests sent and the result with `tests/fixtures/golden/tools.json`; after an intended change regenerate with `GOLDEN_UPDATE=1 pytest tests/test_golden_tools.py` and explain each difference
 - The API key check is off in tests (autouse fixture in `conftest.py`) so made-up keys never reach the real API; `test_key_verifier.py` and `test_auth_matrix.py` turn it on against a fake API
 - When patching imports, patch at the source module (`deapi_mcp.deapi_client.get_client`), not the consumer
 

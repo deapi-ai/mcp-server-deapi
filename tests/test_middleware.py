@@ -1,7 +1,6 @@
 """Tests for model-aware tool description enrichment middleware."""
 
-import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from pydantic import BaseModel
@@ -10,14 +9,16 @@ from deapi_mcp.middleware import (
     INFERENCE_TYPE_TO_TOOLS,
     ModelEnrichmentMiddleware,
     _build_enrichment_block,
-    _cache,
-    _fetch_and_index_models,
     _format_model_info,
+    build_enrichments,
+    clear_model_caches,
     ensure_model_cache,
     get_cached_model,
-    get_cached_models_for_tool,
+    models_by_tool,
+    remember_models,
 )
-from deapi_mcp.schemas import ModelInfo, ModelsResponse
+from deapi_mcp.schemas import ModelInfo
+from tests.golden_harness import fake_deapi
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -49,14 +50,6 @@ class FakeTool(BaseModel):
 
     name: str
     description: str = ""
-
-
-def _reset_cache():
-    """Reset the global model cache to a clean state."""
-    _cache.tool_models.clear()
-    _cache.models_by_slug.clear()
-    _cache.enrichments.clear()
-    _cache.last_fetched = None
 
 
 # ---------------------------------------------------------------------------
@@ -320,333 +313,151 @@ class TestTestModelOrdering:
 
 
 # ---------------------------------------------------------------------------
-# _fetch_and_index_models tests
+# Indexing the catalogue by tool
 # ---------------------------------------------------------------------------
 
 
-class TestFetchAndIndexModels:
-    @pytest.mark.asyncio
-    async def test_test_model_first_in_catalogue_lands_last(self):
-        """Mock /models with the test model on position one; the enriched block puts it last."""
-        mock_response = ModelsResponse(
-            data=[
+class TestIndexByTool:
+    def test_test_model_first_in_catalogue_lands_last(self):
+        """The test model on position one of /models is listed last in the description."""
+        block = build_enrichments(
+            [
                 make_model("gpt-image-2", ["txt2img"], status="test_model"),
                 make_model("Flux1schnell", ["txt2img"], status="standard_model"),
             ]
-        )
-        mock_client = AsyncMock()
-        mock_client.get_models = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=mock_client):
-            await _fetch_and_index_models()
-
-        block = _cache.enrichments["text_to_image"]
+        )["text_to_image"]
         assert block.index("`Flux1schnell`") < block.index("`gpt-image-2` (test model)")
 
-    @pytest.fixture(autouse=True)
-    def reset(self):
-        _reset_cache()
-        yield
-        _reset_cache()
+    def test_indexes_models_by_tool_name(self):
+        tools = models_by_tool(
+            [
+                make_model("ImgModel", ["txt2img"], info=None),
+                make_model("VidModel", ["txt2video", "img2video"], info=None),
+            ]
+        )
+        for name in ("text_to_image", "text_to_image_price", "text_to_video", "image_to_video"):
+            assert name in tools
 
-    @pytest.mark.asyncio
-    async def test_indexes_models_by_tool_name(self):
-        mock_models = [
-            make_model("ImgModel", ["txt2img"], info=None),
-            make_model("VidModel", ["txt2video", "img2video"], info=None),
-        ]
-        mock_response = ModelsResponse(data=mock_models)
+    def test_builds_enrichment_blocks(self):
+        enrichments = build_enrichments(
+            [
+                make_model(
+                    "ImgModel",
+                    ["txt2img"],
+                    info={
+                        "limits": {"min_steps": 1, "max_steps": 50},
+                        "defaults": {"steps": "20"},
+                        "features": {},
+                    },
+                ),
+            ]
+        )
+        assert "Available models:" in enrichments["text_to_image"]
+        assert "`ImgModel`" in enrichments["text_to_image"]
 
-        mock_client = AsyncMock()
-        mock_client.get_models = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=mock_client):
-            await _fetch_and_index_models()
-
-        assert "text_to_image" in _cache.tool_models
-        assert "text_to_image_price" in _cache.tool_models
-        assert "text_to_video" in _cache.tool_models
-        assert "image_to_video" in _cache.tool_models
-        assert _cache.last_fetched is not None
-
-    @pytest.mark.asyncio
-    async def test_builds_enrichment_blocks(self):
-        mock_models = [
-            make_model(
-                "ImgModel",
-                ["txt2img"],
-                info={
-                    "limits": {"min_steps": 1, "max_steps": 50},
-                    "defaults": {"steps": "20"},
-                    "features": {},
-                },
-            ),
-        ]
-        mock_response = ModelsResponse(data=mock_models)
-
-        mock_client = AsyncMock()
-        mock_client.get_models = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=mock_client):
-            await _fetch_and_index_models()
-
-        assert "text_to_image" in _cache.enrichments
-        assert "Available models:" in _cache.enrichments["text_to_image"]
-        assert "`ImgModel`" in _cache.enrichments["text_to_image"]
-
-    @pytest.mark.asyncio
-    async def test_ignores_unknown_inference_types(self):
-        mock_models = [
-            make_model("UnknownModel", ["some_new_type"], info=None),
-        ]
-        mock_response = ModelsResponse(data=mock_models)
-
-        mock_client = AsyncMock()
-        mock_client.get_models = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=mock_client):
-            await _fetch_and_index_models()
-
-        assert len(_cache.tool_models) == 0
-        assert len(_cache.enrichments) == 0
+    def test_ignores_unknown_inference_types(self):
+        unknown = [make_model("UnknownModel", ["some_new_type"], info=None)]
+        assert models_by_tool(unknown) == {}
+        assert build_enrichments(unknown) == {}
 
 
 # ---------------------------------------------------------------------------
-# Cache staleness tests
+# ModelEnrichmentMiddleware tests (catalogue from a fake deAPI)
 # ---------------------------------------------------------------------------
 
 
-class TestCacheStaleness:
-    @pytest.fixture(autouse=True)
-    def reset(self):
-        _reset_cache()
-        yield
-        _reset_cache()
-
-    def test_stale_when_never_fetched(self):
-        assert _cache.is_stale(300.0) is True
-
-    def test_not_stale_when_just_fetched(self):
-        _cache.last_fetched = time.monotonic()
-        assert _cache.is_stale(300.0) is False
-
-    def test_stale_after_ttl(self):
-        _cache.last_fetched = time.monotonic() - 301.0
-        assert _cache.is_stale(300.0) is True
-
-    def test_not_stale_within_ttl(self):
-        _cache.last_fetched = time.monotonic() - 100.0
-        assert _cache.is_stale(300.0) is False
+def _raw(*models: ModelInfo) -> list:
+    """Models as /models lists them."""
+    return [m.model_dump(exclude_none=True) for m in models]
 
 
-# ---------------------------------------------------------------------------
-# ModelEnrichmentMiddleware tests
-# ---------------------------------------------------------------------------
+async def _list_tools(tools, token="tok-middleware", catalogue=None, errors=None):
+    async def call_next(ctx):
+        return tools
+
+    with fake_deapi(token, catalogue=catalogue, errors=errors) as api:
+        result = await ModelEnrichmentMiddleware().on_list_tools(MagicMock(), call_next)
+    return result, api
+
+
+def _fetches(api) -> int:
+    return sum(1 for r in api.requests if r["path"] == "models")
 
 
 class TestModelEnrichmentMiddleware:
     @pytest.fixture(autouse=True)
     def reset(self):
-        _reset_cache()
+        clear_model_caches()
         yield
-        _reset_cache()
+        clear_model_caches()
 
-    @pytest.mark.asyncio
     async def test_enriches_matching_tools(self):
-        # Pre-populate cache
-        _cache.enrichments = {
-            "text_to_image": "---\nAvailable models:\n  - `TestModel`",
-        }
-        _cache.last_fetched = time.monotonic()
-
         tools = [
             FakeTool(name="text_to_image", description="Generate images"),
             FakeTool(name="get_balance", description="Check balance"),
         ]
-
-        async def mock_call_next(ctx):
-            return tools
-
-        middleware = ModelEnrichmentMiddleware(ttl=300.0)
-        context = MagicMock()
-
-        result = await middleware.on_list_tools(context, mock_call_next)
+        result, _ = await _list_tools(tools, catalogue=_raw(make_model("TestModel", ["txt2img"])))
 
         assert len(result) == 2
-        # text_to_image should be enriched
         assert "Available models:" in result[0].description
         assert "`TestModel`" in result[0].description
         assert result[0].description.startswith("Generate images")
-        # get_balance should be unchanged
         assert result[1].description == "Check balance"
 
-    @pytest.mark.asyncio
-    async def test_no_enrichment_when_cache_empty(self):
-        # Cache is empty (never fetched, but we set last_fetched to avoid fetch)
-        _cache.last_fetched = time.monotonic()
-
+    async def test_no_enrichment_when_catalogue_empty(self):
         tools = [FakeTool(name="text_to_image", description="Generate images")]
-
-        async def mock_call_next(ctx):
-            return tools
-
-        middleware = ModelEnrichmentMiddleware(ttl=300.0)
-        context = MagicMock()
-
-        result = await middleware.on_list_tools(context, mock_call_next)
-
-        assert len(result) == 1
+        result, _ = await _list_tools(tools, catalogue=[])
         assert result[0].description == "Generate images"
 
-    @pytest.mark.asyncio
-    async def test_fetches_models_when_cache_stale(self):
-        mock_models = [make_model("FreshModel", ["txt2img"], info=None)]
-        mock_response = ModelsResponse(data=mock_models)
-
-        mock_client = AsyncMock()
-        mock_client.get_models = AsyncMock(return_value=mock_response)
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
+    async def test_warm_catalogue_is_not_fetched_again(self):
         tools = [FakeTool(name="text_to_image", description="Generate images")]
+        catalogue = _raw(make_model("CachedModel", ["txt2img"]))
+        _, first = await _list_tools(tools, catalogue=catalogue)
+        result, second = await _list_tools(tools, catalogue=catalogue)
+        assert _fetches(first) == 1
+        assert _fetches(second) == 0
+        assert "`CachedModel`" in result[0].description
 
-        async def mock_call_next(ctx):
-            return tools
+    async def test_each_account_sees_its_own_catalogue(self):
+        tools = [FakeTool(name="text_to_image", description="Generate images")]
+        a, _ = await _list_tools(tools, "tok-a", catalogue=_raw(make_model("OnlyA", ["txt2img"])))
+        b, _ = await _list_tools(tools, "tok-b", catalogue=_raw(make_model("OnlyB", ["txt2img"])))
+        assert "`OnlyA`" in a[0].description and "OnlyB" not in a[0].description
+        assert "`OnlyB`" in b[0].description and "OnlyA" not in b[0].description
 
-        middleware = ModelEnrichmentMiddleware(ttl=300.0)
-        context = MagicMock()
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=mock_client):
-            result = await middleware.on_list_tools(context, mock_call_next)
-
-        assert "`FreshModel`" in result[0].description
-        mock_client.get_models.assert_awaited_once()
-
-    @pytest.mark.asyncio
     async def test_graceful_degradation_on_fetch_failure(self):
-        mock_client = AsyncMock()
-        mock_client.get_models = AsyncMock(side_effect=Exception("API down"))
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
         tools = [FakeTool(name="text_to_image", description="Generate images")]
-
-        async def mock_call_next(ctx):
-            return tools
-
-        middleware = ModelEnrichmentMiddleware(ttl=300.0)
-        context = MagicMock()
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=mock_client):
-            result = await middleware.on_list_tools(context, mock_call_next)
-
-        # Should return original tools unchanged
-        assert len(result) == 1
+        down = {"GET models": [(503, {"message": "down"}, {})] * 8}
+        result, _ = await _list_tools(tools, errors=down)
         assert result[0].description == "Generate images"
-        # Should update last_fetched to prevent retry storm
-        assert _cache.last_fetched is not None
 
-    @pytest.mark.asyncio
-    async def test_fetch_failure_does_not_retry_immediately(self):
-        mock_client = AsyncMock()
-        mock_client.get_models = AsyncMock(side_effect=Exception("API down"))
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-
+    async def test_fetch_failure_does_not_retry_on_every_call(self):
         tools = [FakeTool(name="text_to_image", description="Generate images")]
+        down = {"GET models": [(503, {"message": "down"}, {})] * 8}
+        _, first = await _list_tools(tools, errors=down)
+        _, second = await _list_tools(tools, errors=down)
+        assert _fetches(first) >= 1
+        assert _fetches(second) == 0
 
-        async def mock_call_next(ctx):
-            return tools
-
-        middleware = ModelEnrichmentMiddleware(ttl=300.0)
-        context = MagicMock()
-
-        with patch("deapi_mcp.deapi_client.get_client", return_value=mock_client):
-            await middleware.on_list_tools(context, mock_call_next)
-            # Second call should NOT retry — cache TTL prevents it
-            await middleware.on_list_tools(context, mock_call_next)
-
-        mock_client.get_models.assert_awaited_once()
-
-    @pytest.mark.asyncio
     async def test_per_tool_enrichment_failure(self):
         """If model_copy fails for one tool, others still get enriched."""
-        _cache.enrichments = {
-            "text_to_image": "---\nAvailable models:\n  - `Model1`",
-            "image_to_image": "---\nAvailable models:\n  - `Model2`",
-        }
-        _cache.last_fetched = time.monotonic()
-
         bad_tool = MagicMock()
         bad_tool.name = "text_to_image"
         bad_tool.description = "Generate images"
         bad_tool.model_copy = MagicMock(side_effect=RuntimeError("copy failed"))
-
         good_tool = FakeTool(name="image_to_image", description="Transform images")
         plain_tool = FakeTool(name="get_balance", description="Check balance")
+        catalogue = _raw(make_model("Model1", ["txt2img"]), make_model("Model2", ["img2img"]))
 
-        async def mock_call_next(ctx):
-            return [bad_tool, good_tool, plain_tool]
+        result, _ = await _list_tools([bad_tool, good_tool, plain_tool], catalogue=catalogue)
 
-        middleware = ModelEnrichmentMiddleware(ttl=300.0)
-        context = MagicMock()
-
-        result = await middleware.on_list_tools(context, mock_call_next)
-
-        assert len(result) == 3
-        # bad_tool: model_copy failed, should return original
         assert result[0].description == "Generate images"
-        # good_tool: should be enriched
         assert "`Model2`" in result[1].description
-        # plain_tool: no enrichment, unchanged
         assert result[2].description == "Check balance"
 
-    @pytest.mark.asyncio
-    async def test_skips_fetch_when_cache_fresh(self):
-        _cache.enrichments = {
-            "text_to_image": "---\nAvailable models:\n  - `CachedModel`",
-        }
-        _cache.last_fetched = time.monotonic()
-
-        tools = [FakeTool(name="text_to_image", description="Generate images")]
-
-        async def mock_call_next(ctx):
-            return tools
-
-        middleware = ModelEnrichmentMiddleware(ttl=300.0)
-        context = MagicMock()
-
-        with patch("deapi_mcp.middleware._fetch_and_index_models") as mock_fetch:
-            result = await middleware.on_list_tools(context, mock_call_next)
-
-        mock_fetch.assert_not_awaited()
-        assert "`CachedModel`" in result[0].description
-
-    @pytest.mark.asyncio
     async def test_handles_tool_with_none_description(self):
-        _cache.enrichments = {
-            "text_to_image": "---\nAvailable models:\n  - `TestModel`",
-        }
-        _cache.last_fetched = time.monotonic()
-
         tools = [FakeTool(name="text_to_image")]  # description defaults to ""
-
-        async def mock_call_next(ctx):
-            return tools
-
-        middleware = ModelEnrichmentMiddleware(ttl=300.0)
-        context = MagicMock()
-
-        result = await middleware.on_list_tools(context, mock_call_next)
-
+        result, _ = await _list_tools(tools, catalogue=_raw(make_model("TestModel", ["txt2img"])))
         assert "Available models:" in result[0].description
 
 
@@ -691,100 +502,68 @@ class TestInferenceTypeMapping:
 
 
 # ---------------------------------------------------------------------------
-# Public cache accessor tests
+# The cards of one call
 # ---------------------------------------------------------------------------
 
 
-class TestCacheAccessors:
-    def setup_method(self):
-        _reset_cache()
-
-    def teardown_method(self):
-        _reset_cache()
+class TestCallCards:
+    @pytest.fixture(autouse=True)
+    def reset(self):
+        clear_model_caches()
+        yield
+        clear_model_caches()
 
     def test_get_cached_model_found(self):
-        model = make_model(
-            "Flux1schnell",
-            ["txt2img"],
-            info={
-                "defaults": {"steps": 4},
-            },
-        )
-        _cache.models_by_slug["Flux1schnell"] = model
-        result = get_cached_model("Flux1schnell")
-        assert result is model
-        assert result.slug == "Flux1schnell"
+        model = make_model("Flux1schnell", ["txt2img"], info={"defaults": {"steps": 4}})
+        remember_models([model])
+        assert get_cached_model("Flux1schnell") is model
 
     def test_get_cached_model_not_found(self):
-        result = get_cached_model("NonExistentModel")
-        assert result is None
+        remember_models([make_model("Flux1schnell", ["txt2img"])])
+        assert get_cached_model("NonExistentModel") is None
 
-    def test_get_cached_model_empty_cache(self):
-        result = get_cached_model("Flux1schnell")
-        assert result is None
+    def test_get_cached_model_nothing_loaded(self):
+        assert get_cached_model("Flux1schnell") is None
 
-    def test_get_cached_models_for_tool_found(self):
-        model = make_model("Flux1schnell", ["txt2img"])
-        _cache.tool_models["text_to_image"] = [model]
-        result = get_cached_models_for_tool("text_to_image")
-        assert len(result) == 1
-        assert result[0].slug == "Flux1schnell"
-
-    def test_get_cached_models_for_tool_not_found(self):
-        result = get_cached_models_for_tool("nonexistent_tool")
-        assert result == []
-
-    def test_get_cached_models_for_tool_multiple_models(self):
-        m1 = make_model("Flux1schnell", ["txt2img"])
-        m2 = make_model("ZImageTurbo_INT8", ["txt2img"])
-        _cache.tool_models["text_to_image"] = [m1, m2]
-        result = get_cached_models_for_tool("text_to_image")
-        assert len(result) == 2
-
-    async def test_fetch_populates_models_by_slug(self):
-        model_data = [
+    async def test_ensure_loads_the_card_from_the_api(self):
+        catalogue = _raw(
             make_model("Flux1schnell", ["txt2img"], info={"defaults": {"steps": 4}}),
             make_model("WhisperLargeV3Ct2", ["audio_file2text"]),
-        ]
-        mock_response = ModelsResponse(data=model_data)
-        mock_client = AsyncMock()
-        mock_client.get_models = AsyncMock(return_value=mock_response)
+        )
+        with fake_deapi("tok-ensure", catalogue=catalogue):
+            await ensure_model_cache(model="Flux1schnell")
+        card = get_cached_model("Flux1schnell")
+        assert card is not None and card.info == {"defaults": {"steps": 4}}
 
-        with patch("deapi_mcp.deapi_client.get_client") as mock_get_client:
-            mock_get_client.return_value = mock_client
-            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-            mock_client.__aexit__ = AsyncMock(return_value=None)
-            await _fetch_and_index_models()
-
-        assert "Flux1schnell" in _cache.models_by_slug
-        assert "WhisperLargeV3Ct2" in _cache.models_by_slug
-        assert _cache.models_by_slug["Flux1schnell"].slug == "Flux1schnell"
+    async def test_ensure_without_a_model_loads_the_whole_catalogue(self):
+        catalogue = _raw(make_model("A", ["txt2img"]), make_model("B", ["txt2audio"]))
+        with fake_deapi("tok-ensure-all", catalogue=catalogue):
+            await ensure_model_cache()
+        assert get_cached_model("A") is not None and get_cached_model("B") is not None
 
 
 class TestEnsureModelCache:
-    """Tools populate the cache on demand; they cannot rely on a prior tools/list."""
+    """Tools load the cards on demand; they cannot rely on a prior tools/list."""
 
-    def setup_method(self):
-        _reset_cache()
+    @pytest.fixture(autouse=True)
+    def reset(self):
+        clear_model_caches()
+        yield
+        clear_model_caches()
 
-    def teardown_method(self):
-        _reset_cache()
+    async def test_the_catalogue_is_fetched_once(self):
+        with fake_deapi("tok-once") as api:
+            await ensure_model_cache(model="Flux1schnell")
+            await ensure_model_cache(model="Flux1schnell")
+            await ensure_model_cache()
+        assert _fetches(api) == 1
 
-    @pytest.mark.asyncio
-    async def test_empty_cache_is_fetched_once(self):
-        with patch("deapi_mcp.middleware._fetch_and_index_models", new=AsyncMock()) as fetch:
-            fetch.side_effect = lambda: setattr(_cache, "last_fetched", time.monotonic())
-            await ensure_model_cache()
-            await ensure_model_cache()
-        assert fetch.await_count == 1
-
-    @pytest.mark.asyncio
-    async def test_failed_fetch_is_stamped_not_retried_on_every_call(self):
-        with patch(
-            "deapi_mcp.middleware._fetch_and_index_models",
-            new=AsyncMock(side_effect=RuntimeError("down")),
-        ) as fetch:
-            await ensure_model_cache()
-            await ensure_model_cache()
-        assert fetch.await_count == 1
-        assert _cache.last_fetched is not None
+    async def test_failed_fetch_is_not_retried_on_every_call(self):
+        down = {"GET models": [(503, {"message": "down"}, {})] * 8}
+        with fake_deapi("tok-down", errors=down) as api:
+            await ensure_model_cache(model="Flux1schnell")
+            fetched = _fetches(api)
+            await ensure_model_cache(model="Flux1schnell")
+        assert fetched >= 1
+        assert _fetches(api) == fetched
+        assert get_cached_model("Flux1schnell") is None

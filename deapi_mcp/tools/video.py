@@ -5,21 +5,14 @@ from typing import Annotated, Any, List, Literal, Optional
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
-from ..middleware import ensure_model_cache
 from ..polling_manager import PollingManager
 from ..utils import (
     MAX_MEDIA_INPUTS,
     check_upload_budget,
-    form_bool,
     prepare_audio_upload_async,
     prepare_image_upload_async,
     prepare_video_upload_async,
-)
-from ._price_helpers import (
-    feature_enabled,
-    resolve_from_card,
-    resolve_generation_params,
-    resolve_upscale_factor,
+    sdk_file,
 )
 from ._responses import build_job_response, build_price_response, input_error_response
 
@@ -48,14 +41,14 @@ async def image_to_video(
         Optional[List[str]],
         Field(
             max_length=MAX_MEDIA_INPUTS,
-            description="Reference images (URL, data URI or base64), in order: ref_images[0] is <Picture 1> in the prompt, ref_images[1] is <Picture 2>, and so on. Each within a 1:4-4:1 aspect ratio. Only for models listing image refs in the model list; replaces first_frame_image",
+            description="Reference images (URL, data URI or base64), in order: ref_images[0] is <Picture 1> in the prompt, ref_images[1] is <Picture 2>, and so on. Each within the aspect ratio limits the API sets. Only for models listing image refs in the model list; replaces first_frame_image",
         ),
     ] = None,
     ref_videos: Annotated[
         Optional[List[str]],
         Field(
             max_length=MAX_MEDIA_INPUTS,
-            description="Reference videos (URL, data URI or base64), in order: ref_videos[0] is <Video 1>. Usually at most one, a few seconds long (see the model list). A video with a soundtrack takes <Audio 1> and shifts every ref_audios label by one",
+            description="Reference videos (URL, data URI or base64), in order: ref_videos[0] is <Video 1>. How many and how long: see the model list. A video with a soundtrack takes <Audio 1> and shifts every ref_audios label by one",
         ),
     ] = None,
     ref_audios: Annotated[
@@ -123,7 +116,7 @@ async def image_to_video(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -165,62 +158,55 @@ async def image_to_video(
     try:
         client = get_client()
         async with client:
-            # A list of (field, file) pairs: the API reads repeated `ref_images[]`
-            # parts as an array, in the order sent — and that order
-            # is what binds each file to its <Picture N> / <Video N> / <Audio N> tag.
-            files = []
+            # The order of each reference list is what binds each file to its
+            # <Picture N> / <Video N> / <Audio N> tag; the SDK numbers the parts so.
+            uploads = []
+            first = last = None
             if first_frame_image:
-                files.append(
-                    await prepare_image_upload_async(first_frame_image, "first_frame_image")
-                )
+                first = await prepare_image_upload_async(first_frame_image, "first_frame_image")
+                uploads.append(first)
             if last_frame_image:
-                files.append(await prepare_image_upload_async(last_frame_image, "last_frame_image"))
-            check_upload_budget(files)
-            for item in ref_images or []:
-                files.append(("ref_images[]", (await prepare_image_upload_async(item))[1]))
-                check_upload_budget(files)
-            for item in ref_videos or []:
-                files.append(("ref_videos[]", (await prepare_video_upload_async(item))[1]))
-                check_upload_budget(files)
-            for item in ref_audios or []:
-                files.append(("ref_audios[]", (await prepare_audio_upload_async(item))[1]))
-                check_upload_budget(files)
+                last = await prepare_image_upload_async(last_frame_image, "last_frame_image")
+                uploads.append(last)
+            check_upload_budget(uploads)
+            refs: dict[str, list[Any]] = {"ref_images": [], "ref_videos": [], "ref_audios": []}
+            for key, items, prepare in (
+                ("ref_images", ref_images, prepare_image_upload_async),
+                ("ref_videos", ref_videos, prepare_video_upload_async),
+                ("ref_audios", ref_audios, prepare_audio_upload_async),
+            ):
+                for item in items or []:
+                    upload = await prepare(item)
+                    uploads.append(upload)
+                    check_upload_budget(uploads)
+                    refs[key].append(sdk_file(upload))
 
-            # Anything unset comes from the model card: the API requires these
-            # fields and validates them against the card, and no fixed number
-            # satisfies every model (fps alone is 30 on Ltxv and 24 on Ltx2).
-            await ensure_model_cache(model=model)
-            card = resolve_from_card(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "fps": fps,
-                    "steps": steps,
-                    "guidance": guidance_scale,
-                },
-            )
-            form_data = {
-                "prompt": prompt,
-                "model": model,
-                **{key: str(value) for key, value in card.items()},
-                "seed": str(seed),
-            }
-
-            if negative_prompt:
-                form_data["negative_prompt"] = negative_prompt
-            if enhance_prompt is not None:
-                form_data["enhance_prompt"] = form_bool(enhance_prompt)
-
-            job_response = await client.submit_job(
-                endpoint="videos/animations",
-                data=form_data,
-                files=files,
+            # Unset width, height, frames, fps and steps come from the model card (the
+            # SDK fills them): the API requires them and validates them against the
+            # card, and no fixed number satisfies every model (fps alone is 30 on Ltxv
+            # and 24 on Ltx2).
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.animate(
+                    prompt=prompt,
+                    model=model,
+                    first_frame_image=sdk_file(first) if first else None,
+                    last_frame_image=sdk_file(last) if last else None,
+                    width=width,
+                    height=height,
+                    frames=frames,
+                    fps=fps,
+                    steps=steps,
+                    guidance=guidance_scale,
+                    seed=seed,
+                    negative_prompt=negative_prompt or None,
+                    enhance_prompt=enhance_prompt,
+                    **{key: files or None for key, files in refs.items()},
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -301,7 +287,7 @@ async def text_to_video(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -321,39 +307,27 @@ async def text_to_video(
     try:
         client = get_client()
         async with client:
-            # Anything unset comes from the model card (see image_to_video).
-            await ensure_model_cache(model=model)
-            card = resolve_from_card(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "fps": fps,
-                    "steps": steps,
-                    "guidance": guidance_scale,
-                },
-            )
-            # txt2video uses multipart/form-data
-            request_data = {
-                "prompt": prompt,
-                "model": model,
-                **{key: str(value) for key, value in card.items()},
-                "seed": str(seed),
-            }
-
-            if negative_prompt:
-                request_data["negative_prompt"] = negative_prompt
-            if enhance_prompt is not None:
-                request_data["enhance_prompt"] = form_bool(enhance_prompt)
-
-            job_response = await client.submit_job(
-                endpoint="videos/generations",
-                data=request_data,  # Use data for form-data, not json_data
+            # Unset width, height, frames, fps and steps come from the model card
+            # (the SDK fills them; see image_to_video).
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.generate(
+                    prompt=prompt,
+                    model=model,
+                    width=width,
+                    height=height,
+                    frames=frames,
+                    fps=fps,
+                    steps=steps,
+                    guidance=guidance_scale,
+                    seed=seed,
+                    negative_prompt=negative_prompt or None,
+                    enhance_prompt=enhance_prompt,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -396,13 +370,13 @@ async def image_to_video_price(
         Optional[int],
         Field(
             ge=0,
-            description="How many ref_images the job will send. More than 2 doubles the price",
+            description="How many ref_images the job will send. Several images add a surcharge",
         ),
     ] = None,
     ref_videos_count: Annotated[
         Optional[int],
         Field(
-            ge=0, description="How many ref_videos the job will send. Any video triples the price"
+            ge=0, description="How many ref_videos the job will send. Any video adds a surcharge"
         ),
     ] = None,
     ref_audios_count: Annotated[
@@ -413,8 +387,7 @@ async def image_to_video_price(
     """Calculate price for image-to-video generation.
 
     For reference mode, pass the number of reference files the job will carry
-    (not the files themselves). Surcharges do not stack: the highest applies, so
-    4 images plus a video is x3, not x6.
+    (not the files themselves). Surcharges do not stack: only the highest applies.
 
     Returns:
         dict: Contains 'success' and 'price' information
@@ -422,41 +395,24 @@ async def image_to_video_price(
     try:
         client = get_client()
         async with client:
-            await ensure_model_cache(model=model)
-            params = resolve_generation_params(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "steps": steps,
-                    "fps": fps,
-                },
+            # Unset width, height, frames, fps and steps come from the model card (the
+            # SDK fills them). Guidance is only priced on a model that turns it on, and
+            # every current card has it off, so it is not sent.
+            price = await client.quote(
+                lambda: client.sdk.video.animate_price(
+                    model=model,
+                    width=width,
+                    height=height,
+                    frames=frames,
+                    fps=fps,
+                    steps=steps,
+                    ref_images_count=ref_images_count or None,
+                    ref_videos_count=ref_videos_count or None,
+                    ref_audios_count=ref_audios_count or None,
+                ),
+                model=model,
             )
-            request_data = {
-                "model": model,
-                **params,
-            }
-            # seed not required for video price calc
-            request_data.pop("seed", None)
-            # Guidance is only required (and priced) on a model that turns it on;
-            # every current card has it off, where the API drops it anyway.
-            if not feature_enabled(model, "supports_guidance"):
-                request_data.pop("guidance", None)
-            for key, count in (
-                ("ref_images_count", ref_images_count),
-                ("ref_videos_count", ref_videos_count),
-                ("ref_audios_count", ref_audios_count),
-            ):
-                if count:
-                    request_data[key] = count
-
-            price_response = await client.calculate_price(
-                endpoint="videos/animations/price",
-                json_data=request_data,
-            )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -499,34 +455,15 @@ async def text_to_video_price(
     try:
         client = get_client()
         async with client:
-            await ensure_model_cache(model=model)
-            params = resolve_generation_params(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "steps": steps,
-                    "fps": fps,
-                },
+            # Unset width, height, frames, fps and steps come from the model card (the
+            # SDK fills them as for the job).
+            price = await client.quote(
+                lambda: client.sdk.video.generate_price(
+                    model=model, width=width, height=height, frames=frames, fps=fps, steps=steps
+                ),
+                model=model,
             )
-            request_data = {
-                "model": model,
-                **params,
-            }
-            # seed not required for video price calc
-            request_data.pop("seed", None)
-            # Guidance is only required (and priced) on a model that turns it on;
-            # every current card has it off, where the API drops it anyway.
-            if not feature_enabled(model, "supports_guidance"):
-                request_data.pop("guidance", None)
-
-            price_response = await client.calculate_price(
-                endpoint="videos/generations/price",
-                json_data=request_data,
-            )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -611,7 +548,7 @@ async def audio_to_video(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -629,53 +566,36 @@ async def audio_to_video(
     try:
         client = get_client()
         async with client:
-            # Prepare audio file upload (required)
-            audio_field, audio_tuple = await prepare_audio_upload_async(audio, "audio")
-            files = {audio_field: audio_tuple}
-
-            # Prepare optional frame images
+            sound = await prepare_audio_upload_async(audio, "audio")
+            first = last = None
             if first_frame_image:
-                ff_field, ff_tuple = await prepare_image_upload_async(
-                    first_frame_image, "first_frame_image"
-                )
-                files[ff_field] = ff_tuple
+                first = await prepare_image_upload_async(first_frame_image, "first_frame_image")
             if last_frame_image:
-                lf_field, lf_tuple = await prepare_image_upload_async(
-                    last_frame_image, "last_frame_image"
-                )
-                files[lf_field] = lf_tuple
+                last = await prepare_image_upload_async(last_frame_image, "last_frame_image")
 
-            # Anything unset comes from the model card (see image_to_video).
-            await ensure_model_cache(model=model)
-            card = resolve_from_card(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "fps": fps,
-                    "steps": steps,
-                    "guidance": guidance,
-                },
-            )
-            form_data = {
-                "prompt": prompt,
-                "model": model,
-                **{key: str(value) for key, value in card.items()},
-                "seed": str(seed),
-            }
-
-            if negative_prompt:
-                form_data["negative_prompt"] = negative_prompt
-
-            job_response = await client.submit_job(
-                endpoint="videos/audio-syncs",
-                data=form_data,
-                files=files,
+            # Unset width, height, frames, fps and steps come from the model card
+            # (the SDK fills them; see image_to_video).
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.generate_from_audio(
+                    prompt=prompt,
+                    model=model,
+                    audio=sdk_file(sound),
+                    first_frame_image=sdk_file(first) if first else None,
+                    last_frame_image=sdk_file(last) if last else None,
+                    width=width,
+                    height=height,
+                    frames=frames,
+                    fps=fps,
+                    steps=steps,
+                    guidance=guidance,
+                    seed=seed,
+                    negative_prompt=negative_prompt or None,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -728,32 +648,15 @@ async def audio_to_video_price(
     try:
         client = get_client()
         async with client:
-            await ensure_model_cache(model=model)
-            params = resolve_generation_params(
-                model,
-                {
-                    "width": width,
-                    "height": height,
-                    "frames": frames,
-                    "steps": steps,
-                    "fps": fps,
-                },
+            # Unset width, height, frames, fps and steps come from the model card (the
+            # SDK fills them); guidance is not priced on any current model.
+            price = await client.quote(
+                lambda: client.sdk.video.generate_from_audio_price(
+                    model=model, width=width, height=height, frames=frames, fps=fps, steps=steps
+                ),
+                model=model,
             )
-            request_data = {
-                "model": model,
-                **params,
-            }
-            # seed is not part of the quote; guidance only on a model that turns it on.
-            request_data.pop("seed", None)
-            if not feature_enabled(model, "supports_guidance"):
-                request_data.pop("guidance", None)
-
-            price_response = await client.calculate_price(
-                endpoint="videos/audio-syncs/price",
-                json_data=request_data,
-            )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -775,7 +678,7 @@ _VIDEO_FILE_HELP = (
 )
 _PRESET_HELP = (
     "Detail level: 'fast', 'balanced' or 'detail'. Higher presets read small on-screen text "
-    "and logos but cost more (roughly x1 / x1.7 / x3.75 machine time). Unset: 'balanced', "
+    "and logos but cost more machine time. Unset: 'balanced', "
     "or the cheapest preset the model offers. Ignored by models without presets"
 )
 
@@ -817,7 +720,7 @@ async def video_description(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -844,31 +747,27 @@ async def video_description(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            if preset:
-                form_data["preset"] = preset
-            if include_metadata is not None:
-                form_data["include_metadata"] = form_bool(include_metadata)
-
-            files = None
+            source: dict[str, Any]
             if video_url:
-                form_data["video_url"] = video_url
+                source = {"video_url": video_url}
             else:
                 assert video_file  # _description_source_error requires exactly one source
-                field_name, file_tuple = await prepare_video_upload_async(video_file, "video_file")
-                files = {field_name: file_tuple}
+                upload = await prepare_video_upload_async(video_file, "video_file")
+                source = {"video_file": sdk_file(upload)}
 
-            job_response = await client.submit_job(
-                endpoint="videos/descriptions",
-                data=form_data,
-                files=files,
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.describe(
+                    model=model,
+                    preset=preset or None,
+                    include_metadata=include_metadata,
+                    return_result_in_response=return_result_in_response,
+                    **source,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -902,7 +801,7 @@ async def video_description_price(
     platform: Annotated[
         Optional[DescriptionPlatform],
         Field(
-            description="Where the video comes from; only with duration_seconds. 'tiktok' uses a fixed price card (max 10 minutes). Omitted, the quote is for an uploaded file and can come in under a URL job's charge"
+            description="Where the video comes from; only with duration_seconds. 'tiktok' uses a fixed price card. Omitted, the quote is for an uploaded file and can come in under a URL job's charge"
         ),
     ] = None,
     preset: Annotated[Optional[VideoDescriptionPreset], Field(description=_PRESET_HELP)] = None,
@@ -935,30 +834,26 @@ async def video_description_price(
     try:
         client = get_client()
         async with client:
-            form_data = {"model": model}
-            if preset:
-                form_data["preset"] = preset
-            if include_metadata is not None:
-                form_data["include_metadata"] = form_bool(include_metadata)
-
-            files = None
+            # One source is quoted: the URL, else the file, else the length (with the
+            # platform, which the API takes only with a length).
+            source: dict[str, Any]
             if video_url:
-                form_data["video_url"] = video_url
+                source = {"video_url": video_url}
             elif video_file:
-                field_name, file_tuple = await prepare_video_upload_async(video_file, "video_file")
-                files = {field_name: file_tuple}
+                upload = await prepare_video_upload_async(video_file, "video_file")
+                source = {"video_file": sdk_file(upload)}
             else:
-                form_data["duration_seconds"] = str(duration_seconds)
-                if platform:
-                    form_data["platform"] = platform
-
-            price_response = await client.calculate_price(
-                endpoint="videos/descriptions/price",
-                data=form_data,
-                files=files,
+                source = {"duration_seconds": duration_seconds, "platform": platform or None}
+            price = await client.quote(
+                lambda: client.sdk.video.describe_price(
+                    model=model,
+                    preset=preset or None,
+                    include_metadata=include_metadata,
+                    **source,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid video format: {str(e)}"}
@@ -980,8 +875,7 @@ async def video_upscale(
         Optional[int],
         Field(
             ge=1,
-            le=16,
-            description="Upscale factor, only for models with a 'scale' range in the model list (FlashVSR_Tiny: 2-4). Unset, those models use their smallest factor. Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and refuse this field",
+            description="Upscale factor, only for models with a 'scale' range in the model list. Unset, those models use their default factor (else the smallest). Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and the API refuses this field for them",
         ),
     ] = None,
     webhook_url: Annotated[
@@ -993,7 +887,7 @@ async def video_upscale(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -1011,27 +905,19 @@ async def video_upscale(
     try:
         client = get_client()
         async with client:
-            field_name, file_tuple = await prepare_video_upload_async(video, "video")
+            upload = await prepare_video_upload_async(video, "video")
 
-            await ensure_model_cache(model=model)
-            scale, error = resolve_upscale_factor(model, scale)
-            if error:
-                return input_error_response(error)
-
-            form_data = {
-                "model": model,
-            }
-            if scale is not None:
-                form_data["scale"] = str(scale)
-
-            job_response = await client.submit_job(
-                endpoint="videos/upscales",
-                data=form_data,
-                files={field_name: file_tuple},
+            # An unset scale the SDK fills from the card (its default factor, else the
+            # smallest of the range); a model with a fixed factor gets none, and the API
+            # refuses one given for it.
+            job_id = await client.submit(
+                lambda webhook: client.sdk.video.upscale(
+                    video=sdk_file(upload), model=model, scale=scale, **webhook
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="video")
             result = await polling_manager.poll_until_complete(job_id)
@@ -1058,7 +944,6 @@ async def video_upscale_price(
         Optional[int],
         Field(
             ge=1,
-            le=10240,
             description="Video width in pixels. Provide width+height to estimate without uploading a file.",
         ),
     ] = None,
@@ -1066,7 +951,6 @@ async def video_upscale_price(
         Optional[int],
         Field(
             ge=1,
-            le=10240,
             description="Video height in pixels. Provide width+height to estimate without uploading a file.",
         ),
     ] = None,
@@ -1074,8 +958,7 @@ async def video_upscale_price(
         Optional[int],
         Field(
             ge=1,
-            le=16,
-            description="Upscale factor, only for models with a 'scale' range in the model list (FlashVSR_Tiny: 2-4). Unset, those models use their smallest factor. Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and refuse this field",
+            description="Upscale factor, only for models with a 'scale' range in the model list. Unset, those models use their default factor (else the smallest). Models without a range have a fixed factor (e.g. RealESRGAN_Vid_x4) and the API refuses this field for them",
         ),
     ] = None,
     duration: Annotated[
@@ -1100,35 +983,17 @@ async def video_upscale_price(
                 return input_error_response(
                     "Pass the video, or its width, height and duration: the price follows its size and length."
                 )
-            await ensure_model_cache(model=model)
-            scale, error = resolve_upscale_factor(model, scale)
-            if error:
-                return input_error_response(error)
-
-            form_data = {
-                "model": model,
-            }
-            files = None
+            # The quote gets the scale the job would: the SDK fills it the same way.
+            source: dict[str, Any] = {"width": width, "height": height}
             if video:
-                field_name, file_tuple = await prepare_video_upload_async(video, "video")
-                files = {field_name: file_tuple}
-
-            if width is not None:
-                form_data["width"] = str(width)
-            if height is not None:
-                form_data["height"] = str(height)
-            if scale is not None:
-                form_data["scale"] = str(scale)
-            if duration is not None:
-                form_data["duration"] = str(duration)
-
-            price_response = await client.calculate_price(
-                endpoint="videos/upscales/price",
-                data=form_data,
-                files=files,
+                source = {"video": sdk_file(await prepare_video_upload_async(video, "video"))}
+            price = await client.quote(
+                lambda: client.sdk.video.upscale_price(
+                    model=model, scale=scale, duration=duration, **source
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except ValueError as e:
         return {"success": False, "error": f"Invalid video format: {str(e)}"}

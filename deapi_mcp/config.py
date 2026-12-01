@@ -91,12 +91,72 @@ class Settings(BaseSettings):
     )
 
     # Media a tool call uploads, in megabytes: the files of one call together, and the cap
-    # on any single file. deAPI refuses a request body over 75 MB, so more is never useful;
-    # lower it to bound the memory one call can take.
+    # on any single file. This server's own limit, which bounds the memory one call can
+    # take; the API applies its own size limits on top.
     max_upload_mb: int = Field(
         default=75,
         ge=1,
-        description="Most media one tool call uploads, in MB (all its files together)",
+        description="Most media one tool call uploads, in MB (all its files together); a server limit",
+    )
+    # How much one media file fetched from a URL may take, by type, in MB. Memory guards of
+    # this server (each also at most DEAPI_MAX_UPLOAD_MB), not the API's file size limits.
+    max_image_fetch_mb: int = Field(
+        default=10, ge=1, description="Largest image fetched from a URL, in MB; a server limit"
+    )
+    max_audio_fetch_mb: int = Field(
+        default=20, ge=1, description="Largest audio file fetched from a URL, in MB; a server limit"
+    )
+    max_video_fetch_mb: int = Field(
+        default=50, ge=1, description="Largest video fetched from a URL, in MB; a server limit"
+    )
+    # Media fetches from URLs running at once for one caller (one API key); more wait for a
+    # free slot, at most media_fetch_slot_wait seconds. Per caller, so no caller can take the
+    # slots of another.
+    max_media_fetches_per_caller: int = Field(
+        default=4, ge=1, description="Media URLs one caller fetches at once; a server limit"
+    )
+    # Media fetches running at once in the whole process (all callers together), a ceiling
+    # above the per-caller limit; a fetch over it waits like one over its caller's limit.
+    max_media_fetches: int = Field(
+        default=64, ge=1, description="Media URLs fetched at once per process; a server limit"
+    )
+    # Memory media fetches may hold at once in the whole process, in MB: each fetch reserves its
+    # type's cap (above) before it starts, lowers it to the response's declared size once known,
+    # and gives it back when it ends. One caller may hold at most an eighth of it, never less
+    # than the largest type cap (50 MB with the defaults).
+    media_fetch_budget_mb: int = Field(
+        default=256,
+        ge=1,
+        description="Memory all media fetches of the process may reserve at once, in MB; a server limit",
+    )
+    # Threads that resolve the host names of media URLs. A pool of their own, so a slow name
+    # server holds up only media fetches, never the server's other lookups.
+    media_dns_threads: int = Field(
+        default=32, ge=1, description="Threads resolving media URL host names; a server limit"
+    )
+    media_fetch_slot_wait: float = Field(
+        default=10.0,
+        gt=0,
+        description="Seconds a media fetch waits for a free slot of its caller before it is refused",
+    )
+    # How long one media fetch may take in all, and the slowest it may go: a download whose
+    # average speed stays below media_fetch_min_kbps after the first seconds is stopped.
+    media_fetch_timeout: float = Field(
+        default=30.0, gt=0, description="Seconds one media fetch may take in all"
+    )
+    media_fetch_min_kbps: int = Field(
+        default=32,
+        ge=0,
+        description="Slowest average download speed of a media fetch, in kB/s (0: no floor)",
+    )
+    # Largest request body on the MCP endpoint, in MiB. Media sent inline (data URIs, base64)
+    # arrive there, so about 3 MB of media fit in one request; larger files go by URL. At most
+    # 4: the MCP library under this server refuses a larger body itself (its own 4 MiB limit).
+    max_request_mb: int = Field(
+        default=4,
+        ge=1,
+        le=4,
+        description="Largest request body on /mcp, in MiB (at most 4); a server limit",
     )
 
     # Creating, changing and deleting API keys from MCP (deapi_mcp/tools/account.py). Off,

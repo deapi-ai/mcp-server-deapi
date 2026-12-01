@@ -9,9 +9,10 @@ from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from deapi_sdk import ValidationError
 
-from deapi_mcp.deapi_client import _error_message
-from deapi_mcp.middleware import _cache, _format_model_info
+from deapi_mcp.api_errors import api_error
+from deapi_mcp.middleware import _format_model_info, forget_models, remember_models
 from deapi_mcp.schemas import LanguageInfo, ModelInfo, ToolResult, VoiceInfo
 from deapi_mcp.tools._responses import build_job_response, build_price_response
 
@@ -72,18 +73,15 @@ def make_client():
     client = AsyncMock()
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
-    job = MagicMock()
-    job.data.request_id = "job-1"
-    client.submit_job = AsyncMock(return_value=job)
-    client.calculate_price = AsyncMock(return_value={"data": {"price": 0.01}})
+    client.submit = AsyncMock(return_value="job-1")
+    client.quote = AsyncMock(return_value={"price": 0.01})
     return client
 
 
 @contextmanager
 def tool_env(module, *cards, result=None):
     """A mock client, a cache holding `cards`, and polling that returns `result`."""
-    for c in cards:
-        _cache.models_by_slug[c.slug] = c
+    remember_models(cards)
     client = make_client()
     polling = MagicMock()
     polling.poll_until_complete = AsyncMock(
@@ -93,13 +91,34 @@ def tool_env(module, *cards, result=None):
         with (
             patch(f"deapi_mcp.tools.{module}.get_client", return_value=client),
             patch(f"deapi_mcp.tools.{module}.PollingManager", return_value=polling),
-            patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock()) as ensure,
+            patch(
+                f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock(), create=True
+            ) as ensure,
         ):
             client.ensure = ensure
             yield client
     finally:
-        for c in cards:
-            _cache.models_by_slug.pop(c.slug, None)
+        forget_models()
+
+
+@contextmanager
+def api_env(module, *cards):
+    """A fake deAPI whose catalogue holds `cards` (also loaded as this call's cards)."""
+    from tests.golden_harness import fake_deapi
+
+    remember_models(cards)
+    raw = [c.model_dump(exclude_none=True) for c in cards]
+    try:
+        with (
+            fake_deapi("tok-audit", catalogue=raw) as api,
+            patch(
+                f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock(), create=True
+            ) as ensure,
+        ):
+            api.ensure = ensure
+            yield api
+    finally:
+        forget_models()
 
 
 B64_AUDIO = "data:audio/mpeg;base64,AAAA"
@@ -151,12 +170,12 @@ class TestTranscriptShapes:
         """Without include_ts the API collapses ts_level to 'segment' and returns none at all."""
         from deapi_mcp.tools.audio import audio_transcription
 
-        with tool_env("audio", WHISPER_CT2) as client:
+        with api_env("audio", WHISPER_CT2) as api:
             await audio_transcription(
                 audio=B64_AUDIO, include_ts=False, ts_level="word", model="WhisperLargeV3Ct2"
             )
 
-        sent = client.submit_job.call_args.kwargs["data"]
+        sent = api.fields("audio/transcriptions")
         assert sent["ts_level"] == "word"
         assert sent["include_ts"] == "1"
 
@@ -179,7 +198,7 @@ class TestTranscriptShapes:
             out = await audio_url_transcription_price(include_ts=False)
 
         assert out["success"] is False
-        client.calculate_price.assert_not_called()
+        client.quote.assert_not_called()
 
     def test_enrichment_tells_transcription_models_apart(self):
         ct2 = _format_model_info(WHISPER_CT2)
@@ -198,10 +217,10 @@ class TestSpeech:
         """The speech endpoint checks the voice against that language's own list."""
         from deapi_mcp.tools.audio import text_to_audio
 
-        with tool_env("audio", KOKORO) as client:
+        with api_env("audio", KOKORO) as api:
             await text_to_audio(text="Bonjour tout le monde", model="Kokoro", lang="fr-fr")
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = api.fields("audio/speech")
         assert sent["lang"] == "fr-fr"
         assert sent["voice"] == "ff_siwis"
         assert "return_result_in_response" not in sent  # not a TTS field
@@ -209,47 +228,44 @@ class TestSpeech:
     async def test_default_voice_kept_when_the_language_has_it(self):
         from deapi_mcp.tools.audio import text_to_audio
 
-        with tool_env("audio", KOKORO) as client:
+        with api_env("audio", KOKORO) as api:
             await text_to_audio(text="Hello there", model="Kokoro")
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = api.fields("audio/speech")
         assert (sent["lang"], sent["voice"]) == ("en-us", "af_alloy")
 
     async def test_card_is_loaded_before_the_mode_is_read(self):
         """A cold cache sent no mode, and the API's custom_voice default 422s Qwen3 Base."""
         from deapi_mcp.tools.audio import text_to_audio_price
 
-        with tool_env("audio", QWEN_BASE) as client:
+        with api_env("audio", QWEN_BASE) as api:
             await text_to_audio_price(text="Hello there", model=QWEN_BASE.slug)
 
-        client.ensure.assert_awaited()
-        assert client.calculate_price.call_args.kwargs["json_data"]["mode"] == "voice_clone"
+        api.ensure.assert_awaited()
+        assert api.fields("audio/speech/price")["mode"] == "voice_clone"
 
     async def test_music_takes_pinned_steps_and_guidance_from_the_card(self):
         from deapi_mcp.tools.audio import text_to_music
 
-        with tool_env("audio", ACESTEP) as client:
+        with api_env("audio", ACESTEP) as api:
             out = await text_to_music(
                 caption="lofi beat", model=ACESTEP.slug, lyrics="[Instrumental]", duration=30
             )
 
         assert out["success"] is True
-        sent = client.submit_job.call_args.kwargs["data"]
-        assert sent["inference_steps"] == "8"
-        assert sent["guidance_scale"] == "1"
+        sent = api.fields("audio/music")
+        assert sent["inference_steps"] == 8
+        assert sent["guidance_scale"] == 1
         assert sent["format"] == "mp3"
 
     async def test_music_price_sends_both_required_fields(self):
         from deapi_mcp.tools.audio import text_to_music_price
 
-        with tool_env("audio", ACESTEP) as client:
+        with api_env("audio", ACESTEP) as api:
             await text_to_music_price(model=ACESTEP.slug, duration=60)
 
-        assert client.calculate_price.call_args.kwargs["data"] == {
-            "model": ACESTEP.slug,
-            "duration": "60",
-            "inference_steps": "8",
-        }
+        sent = api.fields("audio/music/price")
+        assert (sent["model"], sent["duration"], sent["inference_steps"]) == (ACESTEP.slug, 60, 8)
 
     def test_music_reference_window_is_shown(self):
         assert "ref_audio=5-60s" in _format_model_info(
@@ -271,41 +287,51 @@ class TestVideoUpscale:
         """Video upscale: a model with min/max_scale requires `scale`."""
         from deapi_mcp.tools.video import video_upscale
 
-        with tool_env("video", FLASHVSR) as client:
+        with api_env("video", FLASHVSR) as api:
             await video_upscale(video=B64_VIDEO, model=FLASHVSR.slug)
 
-        assert client.submit_job.call_args.kwargs["data"]["scale"] == "2"
+        assert api.fields("videos/upscales")["scale"] == "2"
 
-    async def test_fixed_model_refuses_a_scale(self):
-        """...and a model with neither rejects it."""
+    async def test_fixed_model_gets_no_scale_and_a_given_one_is_sent(self):
+        """...a model with neither gets none, and one the caller gives is the API's to refuse."""
         from deapi_mcp.tools.video import video_upscale
 
-        with tool_env("video", ESRGAN_X4) as client:
-            out = await video_upscale(video=B64_VIDEO, model=ESRGAN_X4.slug, scale=4)
+        with api_env("video", ESRGAN_X4) as api:
+            await video_upscale(video=B64_VIDEO, model=ESRGAN_X4.slug)
+            assert "scale" not in api.fields("videos/upscales")
+            await video_upscale(video=B64_VIDEO, model=ESRGAN_X4.slug, scale=4)
+            assert api.fields("videos/upscales")["scale"] == "4"
 
-        assert out["success"] is False
-        assert "fixed upscale factor" in out["error"]
-        client.submit_job.assert_not_called()
+    async def test_the_cards_default_scale_wins_over_the_smallest(self):
+        from deapi_mcp.tools.video import video_upscale, video_upscale_price
+
+        card = FLASHVSR.model_copy(deep=True)
+        card.info["defaults"] = {"scale": 4}
+        with api_env("video", card) as api:
+            await video_upscale(video=B64_VIDEO, model=card.slug)
+            await video_upscale_price(model=card.slug, width=640, height=360, duration=5)
+
+        assert api.fields("videos/upscales")["scale"] == "4"
+        assert api.fields("videos/upscales/price")["scale"] == 4
 
     async def test_price_can_read_the_video(self):
         from deapi_mcp.tools.video import video_upscale_price
 
-        with tool_env("video", ESRGAN_X4) as client:
+        with api_env("video", ESRGAN_X4) as api:
             await video_upscale_price(model=ESRGAN_X4.slug, video=B64_VIDEO)
 
-        kwargs = client.calculate_price.call_args.kwargs
-        assert list(kwargs["files"]) == ["video"]
+        assert [f["field"] for f in api.files("videos/upscales/price")] == ["video"]
 
 
 class TestVideoGeneration:
     async def test_enhance_prompt_is_forwarded(self):
         from deapi_mcp.tools.video import text_to_video
 
-        with tool_env("video") as client:
+        with api_env("video") as api:
             await text_to_video(prompt="a fox", model="m", enhance_prompt=True)
 
-        sent = client.submit_job.call_args.kwargs["data"]
-        assert sent["enhance_prompt"] == "1"
+        sent = api.fields("videos/generations")
+        assert sent["enhance_prompt"] is True
         assert "return_result_in_response" not in sent
 
     async def test_job_failure_keeps_the_actionable_fields(self):
@@ -323,11 +349,11 @@ class TestVideoGeneration:
         """seedance-2.5 goes to 721 frames and 2206 px; le=200/2048 refused them."""
         from deapi_mcp.tools.video import image_to_video_price
 
-        with tool_env("video") as client:
+        with api_env("video") as api:
             out = await image_to_video_price(model="seedance-2.5", frames=frames, width=width)
 
         assert out["success"] is True
-        assert client.calculate_price.call_args.kwargs["json_data"]["frames"] == frames
+        assert api.fields("videos/animations/price")["frames"] == frames
 
 
 # =============================================================================
@@ -340,12 +366,12 @@ class TestImages:
         """The image edit endpoint validates loras as an array; a JSON string is a 422."""
         from deapi_mcp.tools.image import image_to_image
 
-        with tool_env("image") as client:
+        with api_env("image") as api:
             await image_to_image(
                 prompt="p", model="m", image=B64_IMAGE, loras=[{"name": "style", "weight": 0.7}]
             )
 
-        sent = client.submit_job.call_args.kwargs["data"]
+        sent = api.fields("images/edits")
         assert sent["loras[0][name]"] == "style"
         assert sent["loras[0][weight]"] == "0.7"
         assert "loras" not in sent
@@ -354,31 +380,30 @@ class TestImages:
         """The price follows the input size on gpt-image; without the file it guessed."""
         from deapi_mcp.tools.image import image_to_image_price
 
-        with tool_env("image") as client:
+        with api_env("image") as api:
             await image_to_image_price(prompt="p", model="gpt-image-2", image=B64_IMAGE)
 
-        kwargs = client.calculate_price.call_args.kwargs
-        assert [name for name, _ in kwargs["files"]] == ["image"]
-        assert "width" not in kwargs["data"]
+        assert [f["field"] for f in api.files("images/edits/price")] == ["image"]
+        assert "width" not in api.fields("images/edits/price")
 
     async def test_ocr_returns_the_text_inline_by_default(self):
         """A chat client often cannot fetch result_url; transcripts are inline by default too."""
         from deapi_mcp.tools.image import image_to_text
 
-        with tool_env("image") as client:
+        with api_env("image") as api:
             await image_to_text(image=B64_IMAGE, model="LightOnOcr_3_4B_Q8")
 
-        assert client.submit_job.call_args.kwargs["data"]["return_result_in_response"] == "1"
+        assert api.fields("images/ocr")["return_result_in_response"] == "1"
 
     async def test_size_priced_tools_take_an_image_or_both_sides(self):
         from deapi_mcp.tools.image import image_upscale_price
 
-        with tool_env("image") as client:
+        with api_env("image") as api:
             refused = await image_upscale_price(model="RealESRGAN_x4", width=512)
             await image_upscale_price(model="RealESRGAN_x4", image=B64_IMAGE)
 
         assert refused["success"] is False
-        assert list(client.calculate_price.call_args.kwargs["files"]) == ["image"]
+        assert [f["field"] for f in api.files("images/upscales/price")] == ["image"]
 
 
 # =============================================================================
@@ -395,14 +420,16 @@ class TestPlumbing:
         assert build_job_response(result, "j")["source_metadata"]["title"] == "A video"
 
     def test_unavailable_price_is_flagged(self):
-        out = build_price_response({"data": {"price": 0.0, "estimate_basis": "unavailable"}})
+        out = build_price_response({"price": 0.0, "estimate_basis": "unavailable"})
         assert "not the cost" in out["warning"]
-        assert "warning" not in build_price_response({"data": {"price": 0.5}})
+        assert "warning" not in build_price_response({"price": 0.5})
 
     def test_validation_errors_carry_every_field_message(self):
         body = {
             "message": "The given data was invalid.",
             "errors": {"model": ["No prompt booster guide for this model."]},
         }
-        assert "No prompt booster guide" in _error_message(body, "HTTP 422")
-        assert _error_message({"error": "Prompt too long"}, "HTTP 422") == "Prompt too long"
+        refused = ValidationError(body["message"], body=body, errors=body["errors"])
+        assert "No prompt booster guide" in str(api_error(refused, write=True))
+        bare = ValidationError("Prompt too long", body={"error": "Prompt too long"})
+        assert str(api_error(bare, write=True)) == "Prompt too long"

@@ -25,6 +25,7 @@ from .fastmcp_auth import (
     OAuthCorsMiddleware,
 )
 from .icons import WEBSITE_URL, favicon, mcp_icons, sized_icon
+from .request_limit import RequestBodyLimitMiddleware, install_cut_body_log_filter
 
 # Import tool functions
 from .tools.account import MANAGEMENT_TOOLS as ACCOUNT_MANAGEMENT_TOOLS
@@ -263,6 +264,8 @@ def create_app(
     """
     server = server if server is not None else mcp
     logger = logging.getLogger(__name__)
+    # Also for a deployment that builds the app itself with its own logging configuration
+    quiet_http_client_logs()
 
     # Get configuration from environment
     host = os.getenv("MCP_HOST", "0.0.0.0")
@@ -293,7 +296,7 @@ def create_app(
     if deapi_settings.enrich_tool_descriptions:
         from .middleware import ModelEnrichmentMiddleware
 
-        server.add_middleware(ModelEnrichmentMiddleware(ttl=deapi_settings.model_cache_ttl))
+        server.add_middleware(ModelEnrichmentMiddleware())
         logger.info(
             "Model description enrichment enabled (TTL: %ss)",
             deapi_settings.model_cache_ttl,
@@ -412,6 +415,9 @@ def create_app(
     starlette_app.add_middleware(InvalidTokenDescriptionMiddleware)
     starlette_app.add_middleware(OAuthCorsMiddleware)
     starlette_app.add_middleware(ApiKeyHeaderMiddleware)
+    # Outermost of all: a body on /mcp declared over the cap is refused at once, any other
+    # is counted as it is read (nothing is read ahead of authentication).
+    starlette_app.add_middleware(RequestBodyLimitMiddleware)
 
     logger.info(f"MCP endpoint: http://{host}:{port}/mcp")
     logger.info(f"OAuth server: http://{host}:{port}/.well-known/oauth-authorization-server")
@@ -431,12 +437,44 @@ def build_app() -> Starlette:
     return create_app(mcp)
 
 
-def main() -> None:
-    """Entry point for the MCP server (used by console_scripts and __main__)."""
-    # Configure logging
+# Libraries that log what passes through them at INFO or DEBUG: the HTTP client every request
+# URL (the result and media URLs of users' jobs can carry access tokens), the SSE response
+# every chunk it sends (tool results, a created API key's secret), the MCP library's SSE
+# transport every message. Their loggers, and any of their sub-loggers, report warnings only.
+QUIET_LOGGERS = ("httpx", "httpcore", "sse_starlette", "mcp.server.sse")
+
+
+def quiet_http_client_logs() -> None:
+    """Keep the loggers in QUIET_LOGGERS at WARNING or above, whatever the root logging is.
+
+    Idempotent, and touches only those loggers and their sub-loggers: a level a deployment set
+    above WARNING is kept, anything lower becomes WARNING, so request URLs and response
+    payloads are not logged.
+    """
+    existing = list(logging.Logger.manager.loggerDict)
+    for name in QUIET_LOGGERS:
+        children = [n for n in existing if n.startswith(name + ".")]
+        for logger_name in (name, *children):
+            log = logging.getLogger(logger_name)
+            # A child left unset follows its parent (now WARNING); one set lower is raised.
+            if log.level < logging.WARNING and (logger_name == name or log.level != logging.NOTSET):
+                log.setLevel(logging.WARNING)
+    # A /mcp body cut at the size cap is answered with 413; the MCP library's error record
+    # (with a traceback) for the body ending early is dropped.
+    install_cut_body_log_filter()
+
+
+def configure_logging() -> None:
+    """The server's log: INFO for its own lines, WARNING for the HTTP client's."""
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     )
+    quiet_http_client_logs()
+
+
+def main() -> None:
+    """Entry point for the MCP server (used by console_scripts and __main__)."""
+    configure_logging()
 
     host = os.getenv("MCP_HOST", "0.0.0.0")
     port = env_int("MCP_PORT", 8000)

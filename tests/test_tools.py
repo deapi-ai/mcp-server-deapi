@@ -6,10 +6,11 @@ Verifies:
 """
 
 import base64
-import io
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
+from tests.golden_harness import FakeDeapi, fake_deapi
 
 # =============================================================================
 # Helpers
@@ -43,13 +44,11 @@ def make_mock_client():
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
 
-    # Mock submit_job response
-    job_response = MagicMock()
-    job_response.data.request_id = "test-job-id-123"
-    client.submit_job = AsyncMock(return_value=job_response)
+    # A submitted job (DeapiClient.submit returns its id)
+    client.submit = AsyncMock(return_value="test-job-id-123")
 
-    # Mock calculate_price response
-    client.calculate_price = AsyncMock(return_value={"data": {"price": 0.05, "currency": "USD"}})
+    # A quote (DeapiClient.quote returns the API's price fields)
+    client.quote = AsyncMock(return_value={"price": 0.05, "currency": "USD"})
 
     return client
 
@@ -75,13 +74,13 @@ class TestAudioTranscriptionBugFix:
 
     @pytest.mark.asyncio
     async def test_sends_multipart_not_json(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import audio_transcription
@@ -93,27 +92,24 @@ class TestAudioTranscriptionBugFix:
             )
 
         assert result["success"] is True
-        assert result["job_id"] == "test-job-id-123"
+        assert result["job_id"] == "job-1"
 
         # THE KEY ASSERTION: must use data= and files=, NOT json_data=
-        call_kwargs = mock_client.submit_job.call_args
-        assert call_kwargs.kwargs.get("endpoint") == "audio/transcriptions"
-        assert "data" in call_kwargs.kwargs, "Must use 'data' param (multipart form)"
-        assert "files" in call_kwargs.kwargs, "Must use 'files' param (multipart file)"
-        assert (
-            "json_data" not in call_kwargs.kwargs or call_kwargs.kwargs["json_data"] is None
-        ), "Must NOT use json_data (was the bug)"
+        sent = api.last("audio/transcriptions")
+        assert "multipart" in sent, "Must be a multipart form"
+        assert sent["files"], "Must carry the audio as a file part"
+        assert "json" not in sent, "Must NOT be JSON (was the bug)"
 
     @pytest.mark.asyncio
     async def test_form_data_boolean_serialization(self):
         """Verify booleans are serialized as lowercase strings in form data."""
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import audio_transcription
@@ -124,8 +120,7 @@ class TestAudioTranscriptionBugFix:
                 return_result_in_response=True,
             )
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        form_data = call_kwargs["data"]
+        form_data = api.fields("audio/transcriptions")
         # "1"/"0" is the only spelling the API's form validation accepts for a boolean field.
         assert form_data["include_ts"] == "0"
         assert form_data["return_result_in_response"] == "1"
@@ -133,26 +128,23 @@ class TestAudioTranscriptionBugFix:
     @pytest.mark.asyncio
     async def test_files_contain_source_file_field(self):
         """Verify the audio file is sent under the v2 'source_file' field name."""
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import audio_transcription
 
             await audio_transcription(audio=make_base64_audio(), include_ts=True)
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        files = call_kwargs["files"]
-        assert "source_file" in files
-        filename, file_obj, mime_type = files["source_file"]
-        assert filename == "audio.mp3"
-        assert mime_type == "audio/mpeg"
-        assert isinstance(file_obj, io.BytesIO)
+        (part,) = api.files("audio/transcriptions")
+        assert part["field"] == "source_file"
+        assert part["filename"] == "audio.mp3"
+        assert part["content_type"] == "audio/mpeg"
 
 
 # =============================================================================
@@ -163,79 +155,41 @@ class TestAudioTranscriptionBugFix:
 class TestImageToTextBugFix:
     """Verify image_to_text sends multipart, not JSON."""
 
-    @pytest.mark.asyncio
-    async def test_sends_multipart_not_json(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_sends_multipart_not_json(self, fake_api):
+        from deapi_mcp.tools.image import image_to_text
 
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.image import image_to_text
-
-            result = await image_to_text(
-                image=make_base64_image(),
-                model="LightOnOcr_3_4B_Q8",
-            )
+        result = await image_to_text(image=make_base64_image(), model="LightOnOcr_3_4B_Q8")
 
         assert result["success"] is True
+        sent = fake_api.last("images/ocr")
+        assert "multipart" in sent, "Must be a multipart form"
+        assert "json" not in sent, "Must NOT be JSON (was the bug)"
+        assert sent["files"], "Must carry the image as a file part"
 
-        call_kwargs = mock_client.submit_job.call_args
-        assert call_kwargs.kwargs.get("endpoint") == "images/ocr"
-        assert "data" in call_kwargs.kwargs, "Must use 'data' param (multipart form)"
-        assert "files" in call_kwargs.kwargs, "Must use 'files' param (multipart file)"
-        assert (
-            "json_data" not in call_kwargs.kwargs or call_kwargs.kwargs["json_data"] is None
-        ), "Must NOT use json_data (was the bug)"
+    async def test_form_data_contains_model_and_format(self, fake_api):
+        from deapi_mcp.tools.image import image_to_text
 
-    @pytest.mark.asyncio
-    async def test_form_data_contains_model_and_format(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+        await image_to_text(
+            image=make_base64_image(),
+            model="LightOnOcr_3_4B_Q8",
+            format="json",
+            language="en",
+        )
 
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.image import image_to_text
-
-            await image_to_text(
-                image=make_base64_image(),
-                model="LightOnOcr_3_4B_Q8",
-                format="json",
-                language="en",
-            )
-
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
+        form_data = fake_api.fields("images/ocr")
         assert form_data["model"] == "LightOnOcr_3_4B_Q8"
         assert form_data["format"] == "json"
         assert form_data["language"] == "en"
 
-    @pytest.mark.asyncio
-    async def test_files_contain_image_field(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_files_contain_image_field(self, fake_api):
+        from deapi_mcp.tools.image import image_to_text
 
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.image import image_to_text
+        await image_to_text(image=make_base64_image(), model="test")
 
-            await image_to_text(image=make_base64_image(), model="test")
-
-        files = mock_client.submit_job.call_args.kwargs["files"]
-        assert "image" in files
-        filename, file_obj, mime_type = files["image"]
-        assert filename == "image.png"
-        assert mime_type == "image/png"
+        (part,) = fake_api.files("images/ocr")
+        assert part["field"] == "image"
+        assert part["filename"] == "image.png"
+        assert part["content_type"] == "image/png"
 
 
 # =============================================================================
@@ -244,29 +198,23 @@ class TestImageToTextBugFix:
 
 
 class TestTextToAudioPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint_and_params(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint_and_params(self, fake_api):
+        from deapi_mcp.tools.audio import text_to_audio_price
 
-        with patch("deapi_mcp.tools.audio.get_client", return_value=mock_client):
-            from deapi_mcp.tools.audio import text_to_audio_price
-
-            result = await text_to_audio_price(
-                text="Hello world",
-                model="Kokoro",
-                voice="af_sky",
-                lang="en-us",
-                speed=1.0,
-                audio_format="flac",
-                sample_rate=24000,
-            )
+        result = await text_to_audio_price(
+            text="Hello world",
+            model="Kokoro",
+            voice="af_sky",
+            lang="en-us",
+            speed=1.0,
+            audio_format="flac",
+            sample_rate=24000,
+        )
 
         assert result["success"] is True
         assert "price" in result
 
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "audio/speech/price"
-        json_data = call_kwargs["json_data"]
+        json_data = fake_api.fields("audio/speech/price")
         assert json_data["text"] == "Hello world"
         assert json_data["model"] == "Kokoro"
         assert json_data["voice"] == "af_sky"
@@ -279,80 +227,41 @@ class TestTextToAudioPrice:
 
 
 class TestTextToEmbedding:
-    @pytest.mark.asyncio
-    async def test_single_string_input(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result(result=[[0.1, 0.2, 0.3]])
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_single_string_input(self, fake_api):
+        from deapi_mcp.tools.embedding import text_to_embedding
 
-        with (
-            patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.embedding.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.embedding import text_to_embedding
-
-            result = await text_to_embedding(input="Hello world")
+        result = await text_to_embedding(input="Hello world")
 
         assert result["success"] is True
+        sent = fake_api.fields("embeddings")
+        assert sent["input"] == "Hello world"
+        assert sent["model"] == "Bge_M3_FP16"
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["endpoint"] == "embeddings"
-        assert call_kwargs["json_data"]["input"] == "Hello world"
-        assert call_kwargs["json_data"]["model"] == "Bge_M3_FP16"
+    async def test_list_input(self, fake_api):
+        from deapi_mcp.tools.embedding import text_to_embedding
 
-    @pytest.mark.asyncio
-    async def test_list_input(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+        await text_to_embedding(input=["Hello", "World"])
 
-        with (
-            patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.embedding.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.embedding import text_to_embedding
+        assert fake_api.fields("embeddings")["input"] == ["Hello", "World"]
 
-            await text_to_embedding(input=["Hello", "World"])
+    async def test_uses_json_not_multipart(self, fake_api):
+        from deapi_mcp.tools.embedding import text_to_embedding
 
-        json_data = mock_client.submit_job.call_args.kwargs["json_data"]
-        assert json_data["input"] == ["Hello", "World"]
+        await text_to_embedding(input="test")
 
-    @pytest.mark.asyncio
-    async def test_uses_json_not_multipart(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
-
-        with (
-            patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.embedding.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.embedding import text_to_embedding
-
-            await text_to_embedding(input="test")
-
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert "json_data" in call_kwargs
-        assert call_kwargs.get("data") is None
-        assert call_kwargs.get("files") is None
+        sent = fake_api.last("embeddings")
+        assert "json" in sent
+        assert "multipart" not in sent and "form" not in sent
 
 
 class TestTextToEmbeddingPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.embedding import text_to_embedding_price
 
-        with patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client):
-            from deapi_mcp.tools.embedding import text_to_embedding_price
-
-            result = await text_to_embedding_price(input="Hello")
+        result = await text_to_embedding_price(input="Hello")
 
         assert result["success"] is True
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "embeddings/price"
+        assert fake_api.fields("embeddings/price") == {"input": "Hello", "model": "Bge_M3_FP16"}
 
 
 # =============================================================================
@@ -361,47 +270,34 @@ class TestTextToEmbeddingPrice:
 
 
 class TestTextToVideoPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint_and_json_data(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint_and_json_data(self, fake_api):
+        from deapi_mcp.tools.video import text_to_video_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import text_to_video_price
-
-            result = await text_to_video_price(
-                model="test-model",
-                width=512,
-                height=512,
-                frames=20,
-                steps=20,
-            )
+        result = await text_to_video_price(
+            model="test-model",
+            width=512,
+            height=512,
+            frames=20,
+            steps=20,
+        )
 
         assert result["success"] is True
-
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/generations/price"
         # txt2video price uses JSON (not form-data)
-        json_data = call_kwargs["json_data"]
+        json_data = fake_api.last("videos/generations/price")["json"]
         assert json_data["model"] == "test-model"
         assert json_data["width"] == 512
         assert json_data["height"] == 512
 
-    @pytest.mark.asyncio
-    async def test_optional_fps(self):
-        mock_client = make_mock_client()
+    async def test_optional_fps(self, fake_api):
+        from deapi_mcp.tools.video import text_to_video_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import text_to_video_price
+        # Without fps (and no card for the model) — nothing is invented
+        await text_to_video_price(model="test")
+        assert "fps" not in fake_api.fields("videos/generations/price")
 
-            # Without fps — may be populated from model cache defaults
-            await text_to_video_price(model="test")
-            json_data = mock_client.calculate_price.call_args.kwargs["json_data"]
-            # fps is optional per API spec
-
-            # With fps — should be included
-            await text_to_video_price(model="test", fps=30)
-            json_data = mock_client.calculate_price.call_args.kwargs["json_data"]
-            assert json_data["fps"] == 30
+        # With fps — should be included
+        await text_to_video_price(model="test", fps=30)
+        assert fake_api.fields("videos/generations/price")["fps"] == 30
 
 
 # =============================================================================
@@ -410,105 +306,24 @@ class TestTextToVideoPrice:
 
 
 class TestVideoUpscale:
-    @pytest.mark.asyncio
-    async def test_sends_multipart_to_correct_endpoint(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_sends_multipart_to_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.video import video_upscale
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import video_upscale
-
-            result = await video_upscale(
-                video=make_base64_video(),
-                model="test-upscale-model",
-            )
+        result = await video_upscale(video=make_base64_video(), model="test-upscale-model")
 
         assert result["success"] is True
+        assert [f["field"] for f in fake_api.files("videos/upscales")] == ["video"]
+        form_data = fake_api.fields("videos/upscales")
+        assert form_data["model"] == "test-upscale-model"
+        # scale is optional and omitted when not provided (no card to fill it from)
+        assert "scale" not in form_data
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/upscales"
-        assert "files" in call_kwargs
-        assert "video" in call_kwargs["files"]
-        assert call_kwargs["data"]["model"] == "test-upscale-model"
-        # scale is optional and omitted when not provided
-        assert "scale" not in call_kwargs["data"]
+    async def test_scale_param_forwarded_when_provided(self, fake_api):
+        from deapi_mcp.tools.video import video_upscale
 
-    @pytest.mark.asyncio
-    async def test_scale_param_forwarded_when_provided(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+        await video_upscale(video=make_base64_video(), model="RealESRGAN", scale=4)
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import video_upscale
-
-            await video_upscale(
-                video=make_base64_video(),
-                model="RealESRGAN",
-                scale=4,
-            )
-
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
-        assert form_data["scale"] == "4"
-
-
-class TestVideoUpscalePrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint(self):
-        mock_client = make_mock_client()
-
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import video_upscale_price
-
-            result = await video_upscale_price(model="test", width=640, height=360, duration=5)
-
-        assert result["success"] is True
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/upscales/price"
-
-    @pytest.mark.asyncio
-    async def test_optional_dimensions(self):
-        mock_client = make_mock_client()
-
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import video_upscale_price
-
-            # Without a video the API needs size and length: refuse early
-            result = await video_upscale_price(model="test", width=3840, height=2160)
-            assert result["success"] is False
-            assert "width, height and duration" in result["error"]
-            mock_client.calculate_price.assert_not_called()
-
-            # With dimensions and duration
-            await video_upscale_price(model="test", width=3840, height=2160, duration=4)
-            form_data = mock_client.calculate_price.call_args.kwargs["data"]
-            assert form_data["width"] == "3840"
-            assert form_data["height"] == "2160"
-            assert form_data["duration"] == "4"
-
-    @pytest.mark.asyncio
-    async def test_scale_and_duration_forwarded(self):
-        mock_client = make_mock_client()
-
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import video_upscale_price
-
-            await video_upscale_price(
-                model="RealESRGAN", width=1920, height=1080, scale=4, duration=12.5
-            )
-
-        form_data = mock_client.calculate_price.call_args.kwargs["data"]
-        assert form_data["scale"] == "4"
-        assert form_data["duration"] == "12.5"
+        assert fake_api.fields("videos/upscales")["scale"] == "4"
 
 
 # =============================================================================
@@ -607,17 +422,12 @@ class TestErrorHandling:
         assert result["success"] is False
         assert "Invalid file format" in result["error"]
 
-    @pytest.mark.asyncio
     async def test_embedding_api_error(self):
         """text_to_embedding should catch DeapiAPIError."""
-        mock_client = make_mock_client()
-        from deapi_mcp.deapi_client import DeapiAPIError
+        from deapi_mcp.tools.embedding import text_to_embedding
 
-        mock_client.submit_job.side_effect = DeapiAPIError("Auth failed", status_code=401)
-
-        with patch("deapi_mcp.tools.embedding.get_client", return_value=mock_client):
-            from deapi_mcp.tools.embedding import text_to_embedding
-
+        refused = {"POST embeddings": [(401, {"message": "Auth failed"}, {})]}
+        with fake_deapi("tok-tools", errors=refused):
             result = await text_to_embedding(input="test")
 
         assert result["success"] is False
@@ -632,13 +442,13 @@ class TestErrorHandling:
 class TestTextToMusic:
     @pytest.mark.asyncio
     async def test_sends_multipart_to_correct_endpoint(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -656,19 +466,17 @@ class TestTextToMusic:
 
         assert result["success"] is True
         assert result["result_url"] == "https://result.url/file"
-        assert result["job_id"] == "test-job-id-123"
+        assert result["job_id"] == "job-1"
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["endpoint"] == "audio/music"
-        assert "data" in call_kwargs
-        form_data = call_kwargs["data"]
+        # Without a reference_audio there is no file, so the SDK sends JSON.
+        form_data = api.last("audio/music")["json"]
         assert form_data["caption"] == "upbeat pop song"
         assert form_data["model"] == "test-music-model"
         assert form_data["lyrics"] == "La la la"
-        assert form_data["duration"] == "30"
-        assert form_data["inference_steps"] == "32"
-        assert form_data["guidance_scale"] == "3.5"
-        assert form_data["seed"] == "42"
+        assert form_data["duration"] == 30
+        assert form_data["inference_steps"] == 32
+        assert form_data["guidance_scale"] == 3.5
+        assert form_data["seed"] == 42
         assert form_data["format"] == "wav"
 
     @pytest.mark.asyncio
@@ -683,14 +491,14 @@ class TestTextToMusic:
     )
     async def test_format_defaults_from_card(self, defaults, limits, expected):
         """Every AceStep model is mp3-only; a fixed 'wav' default failed on all of them."""
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=make_mock_poll_result())
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
-            patch("deapi_mcp.tools.audio.ensure_model_cache", new=AsyncMock()),
+            patch("deapi_mcp.tools.audio.ensure_model_cache", new=AsyncMock(), create=True),
             patch("deapi_mcp.tools.audio.get_model_defaults", return_value=defaults),
             patch("deapi_mcp.tools.audio.get_model_limits", return_value=limits),
         ):
@@ -705,17 +513,17 @@ class TestTextToMusic:
                 guidance_scale=3.0,
             )
 
-        assert mock_client.submit_job.call_args.kwargs["data"]["format"] == expected
+        assert api.fields("audio/music")["format"] == expected
 
     @pytest.mark.asyncio
     async def test_optional_params_included_when_set(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -733,21 +541,21 @@ class TestTextToMusic:
                 vocal_language="en",
             )
 
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
-        assert form_data["bpm"] == "120"
+        form_data = api.fields("audio/music")
+        assert form_data["bpm"] == 120
         assert form_data["keyscale"] == "C major"
-        assert form_data["timesignature"] == "4"
+        assert form_data["timesignature"] == 4
         assert form_data["vocal_language"] == "en"
 
     @pytest.mark.asyncio
     async def test_optional_params_omitted_when_none(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -761,7 +569,7 @@ class TestTextToMusic:
                 guidance_scale=0.0,
             )
 
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
+        form_data = api.fields("audio/music")
         assert "bpm" not in form_data
         assert "keyscale" not in form_data
         assert "timesignature" not in form_data
@@ -769,13 +577,13 @@ class TestTextToMusic:
 
     @pytest.mark.asyncio
     async def test_no_files_when_no_reference_audio(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -789,19 +597,18 @@ class TestTextToMusic:
                 guidance_scale=0.0,
             )
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        # files should be None when no reference_audio
-        assert call_kwargs.get("files") is None
+        # no file part (and so a JSON body) when no reference_audio
+        assert "files" not in api.last("audio/music")
 
     @pytest.mark.asyncio
     async def test_reference_audio_sent_as_file(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling = MagicMock()
         mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", return_value=mock_polling),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -816,13 +623,11 @@ class TestTextToMusic:
                 reference_audio=make_base64_audio(),
             )
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["files"] is not None
-        assert "reference_audio" in call_kwargs["files"]
+        assert [f["field"] for f in api.files("audio/music")] == ["reference_audio"]
 
     @pytest.mark.asyncio
     async def test_uses_audio_polling_type(self):
-        mock_client = make_mock_client()
+        api = FakeDeapi("tok-tools")
         mock_poll_result = make_mock_poll_result()
         mock_polling_cls = MagicMock()
         mock_polling_instance = MagicMock()
@@ -830,7 +635,7 @@ class TestTextToMusic:
         mock_polling_cls.return_value = mock_polling_instance
 
         with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=mock_client),
+            fake_deapi(api.token, fake=api),
             patch("deapi_mcp.tools.audio.PollingManager", mock_polling_cls),
         ):
             from deapi_mcp.tools.audio import text_to_music
@@ -844,50 +649,50 @@ class TestTextToMusic:
                 guidance_scale=0.0,
             )
 
-        mock_polling_cls.assert_called_once_with(mock_client, job_type="audio")
+        assert mock_polling_cls.call_args.kwargs == {"job_type": "audio"}
 
 
 class TestTextToMusicPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint_and_form_data(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint_and_fields(self, fake_api):
+        from deapi_mcp.tools.audio import text_to_music_price
 
-        with patch("deapi_mcp.tools.audio.get_client", return_value=mock_client):
-            from deapi_mcp.tools.audio import text_to_music_price
-
-            result = await text_to_music_price(
-                model="test-music-model",
-                duration=60,
-                inference_steps=32,
-            )
+        result = await text_to_music_price(
+            model="test-music-model",
+            duration=60,
+            inference_steps=32,
+        )
 
         assert result["success"] is True
         assert "price" in result
 
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "audio/music/price"
-        form_data = call_kwargs["data"]
-        assert form_data["model"] == "test-music-model"
-        assert form_data["duration"] == "60"
-        assert form_data["inference_steps"] == "32"
+        sent = fake_api.fields("audio/music/price")
+        # No card: the format falls back as for the job (mp3, which every model emits)
+        assert sent == {
+            "model": "test-music-model",
+            "duration": 60,
+            "inference_steps": 32,
+            "format": "mp3",
+        }
 
-    @pytest.mark.asyncio
-    async def test_optional_params(self):
-        mock_client = make_mock_client()
+    async def test_format_is_passed_through(self, fake_api):
+        from deapi_mcp.tools.audio import text_to_music_price
 
-        with patch("deapi_mcp.tools.audio.get_client", return_value=mock_client):
-            from deapi_mcp.tools.audio import text_to_music_price
+        await text_to_music_price(model="m", duration=60, inference_steps=8, audio_format="flac")
+        assert fake_api.fields("audio/music/price")["format"] == "flac"
 
-            # Both are required by the API; with no card to fix steps, ask for them
-            result = await text_to_music_price(model="test", duration=30)
-            assert result["success"] is False
-            assert "inference_steps" in result["error"]
-            mock_client.calculate_price.assert_not_called()
+    async def test_optional_params(self, fake_api):
+        from deapi_mcp.tools.audio import text_to_music_price
 
-            await text_to_music_price(model="test", duration=30, inference_steps=8)
-            form_data = mock_client.calculate_price.call_args.kwargs["data"]
-            assert form_data["duration"] == "30"
-            assert form_data["inference_steps"] == "8"
+        # Both are required by the API; with no card to fix steps, ask for them
+        result = await text_to_music_price(model="test", duration=30)
+        assert result["success"] is False
+        assert "inference_steps" in result["error"]
+        assert not fake_api.calls("audio/music/price")
+
+        await text_to_music_price(model="test", duration=30, inference_steps=8)
+        sent = fake_api.fields("audio/music/price")
+        assert sent["duration"] == 30
+        assert sent["inference_steps"] == 8
 
 
 # =============================================================================
@@ -896,40 +701,26 @@ class TestTextToMusicPrice:
 
 
 class TestAudioToVideo:
-    @pytest.mark.asyncio
-    async def test_sends_multipart_to_correct_endpoint(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_sends_multipart_to_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import audio_to_video
-
-            result = await audio_to_video(
-                prompt="music video",
-                model="test-aud2vid-model",
-                audio=make_base64_audio(),
-                width=768,
-                height=512,
-                frames=120,
-                fps=30,
-                seed=42,
-            )
+        result = await audio_to_video(
+            prompt="music video",
+            model="test-aud2vid-model",
+            audio=make_base64_audio(),
+            width=768,
+            height=512,
+            frames=120,
+            fps=30,
+            seed=42,
+        )
 
         assert result["success"] is True
-        assert result["result_url"] == "https://result.url/file"
-        assert result["job_id"] == "test-job-id-123"
+        assert result["result_url"] == "https://cdn.example.com/results/job-1.bin"
+        assert result["job_id"] == "job-1"
 
-        call_kwargs = mock_client.submit_job.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/audio-syncs"
-        assert "data" in call_kwargs
-        assert "files" in call_kwargs
-
-        form_data = call_kwargs["data"]
+        sent = fake_api.last("videos/audio-syncs")
+        form_data = sent["multipart"]
         assert form_data["prompt"] == "music video"
         assert form_data["model"] == "test-aud2vid-model"
         assert form_data["width"] == "768"
@@ -939,96 +730,64 @@ class TestAudioToVideo:
         assert form_data["seed"] == "42"
 
         # Audio file must be present
-        assert "audio" in call_kwargs["files"]
+        assert [f["field"] for f in sent["files"]] == ["audio"]
 
-    @pytest.mark.asyncio
-    async def test_optional_params_included_when_set(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_optional_params_included_when_set(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import audio_to_video
+        await audio_to_video(
+            prompt="test",
+            model="test",
+            audio=make_base64_audio(),
+            width=512,
+            height=512,
+            frames=60,
+            fps=24,
+            negative_prompt="blurry",
+            guidance=7.5,
+            steps=20,
+        )
 
-            await audio_to_video(
-                prompt="test",
-                model="test",
-                audio=make_base64_audio(),
-                width=512,
-                height=512,
-                frames=60,
-                fps=24,
-                negative_prompt="blurry",
-                guidance=7.5,
-                steps=20,
-            )
-
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
+        form_data = fake_api.fields("videos/audio-syncs")
         assert form_data["negative_prompt"] == "blurry"
         assert form_data["guidance"] == "7.5"
         assert form_data["steps"] == "20"
 
-    @pytest.mark.asyncio
-    async def test_optional_params_omitted_when_none(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_optional_params_omitted_when_none(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import audio_to_video
+        await audio_to_video(
+            prompt="test",
+            model="test",
+            audio=make_base64_audio(),
+            width=512,
+            height=512,
+            frames=60,
+            fps=24,
+        )
 
-            await audio_to_video(
-                prompt="test",
-                model="test",
-                audio=make_base64_audio(),
-                width=512,
-                height=512,
-                frames=60,
-                fps=24,
-            )
-
-        form_data = mock_client.submit_job.call_args.kwargs["data"]
+        form_data = fake_api.fields("videos/audio-syncs")
         assert "negative_prompt" not in form_data
         assert "guidance" not in form_data
         assert "steps" not in form_data
 
-    @pytest.mark.asyncio
-    async def test_frame_images_sent_as_files(self):
-        mock_client = make_mock_client()
-        mock_poll_result = make_mock_poll_result()
-        mock_polling = MagicMock()
-        mock_polling.poll_until_complete = AsyncMock(return_value=mock_poll_result)
+    async def test_frame_images_sent_as_files(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video
 
-        with (
-            patch("deapi_mcp.tools.video.get_client", return_value=mock_client),
-            patch("deapi_mcp.tools.video.PollingManager", return_value=mock_polling),
-        ):
-            from deapi_mcp.tools.video import audio_to_video
+        await audio_to_video(
+            prompt="test",
+            model="test",
+            audio=make_base64_audio(),
+            width=512,
+            height=512,
+            frames=60,
+            fps=24,
+            first_frame_image=make_base64_image(),
+            last_frame_image=make_base64_image(),
+        )
 
-            await audio_to_video(
-                prompt="test",
-                model="test",
-                audio=make_base64_audio(),
-                width=512,
-                height=512,
-                frames=60,
-                fps=24,
-                first_frame_image=make_base64_image(),
-                last_frame_image=make_base64_image(),
-            )
-
-        files = mock_client.submit_job.call_args.kwargs["files"]
-        assert "audio" in files
-        assert "first_frame_image" in files
-        assert "last_frame_image" in files
+        fields = [f["field"] for f in fake_api.files("videos/audio-syncs")]
+        assert fields == ["audio", "first_frame_image", "last_frame_image"]
 
     @pytest.mark.asyncio
     async def test_uses_video_polling_type(self):
@@ -1059,43 +818,33 @@ class TestAudioToVideo:
 
 
 class TestAudioToVideoPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint(self):
-        mock_client = make_mock_client()
+    async def test_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import audio_to_video_price
-
-            result = await audio_to_video_price(
-                model="test-model",
-                width=768,
-                height=512,
-                frames=120,
-                steps=20,
-                fps=30,
-            )
+        result = await audio_to_video_price(
+            model="test-model",
+            width=768,
+            height=512,
+            frames=120,
+            steps=20,
+            fps=30,
+        )
 
         assert result["success"] is True
         assert "price" in result
 
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "videos/audio-syncs/price"
-        json_data = call_kwargs["json_data"]
+        json_data = fake_api.fields("videos/audio-syncs/price")
         assert json_data["model"] == "test-model"
         assert json_data["width"] == 768
         assert json_data["height"] == 512
         assert json_data["frames"] == 120
 
-    @pytest.mark.asyncio
-    async def test_seed_and_guidance_excluded(self):
-        mock_client = make_mock_client()
+    async def test_seed_and_guidance_excluded(self, fake_api):
+        from deapi_mcp.tools.video import audio_to_video_price
 
-        with patch("deapi_mcp.tools.video.get_client", return_value=mock_client):
-            from deapi_mcp.tools.video import audio_to_video_price
+        await audio_to_video_price(model="test", width=512, height=512, frames=60)
 
-            await audio_to_video_price(model="test", width=512, height=512, frames=60)
-
-        json_data = mock_client.calculate_price.call_args.kwargs["json_data"]
+        json_data = fake_api.fields("videos/audio-syncs/price")
         assert "seed" not in json_data
         assert "guidance" not in json_data
 
@@ -1106,71 +855,48 @@ class TestAudioToVideoPrice:
 
 
 class TestPromptBooster:
-    @pytest.mark.asyncio
-    async def test_text_only_call_uses_post_sync(self):
-        mock_client = make_mock_client()
-        mock_client.post_sync = AsyncMock(
-            return_value={
-                "prompt": "an enhanced beautiful landscape",
-                "negative_prompt": None,
-            }
+    async def test_text_only_call(self, fake_api):
+        from deapi_mcp.tools.prompt import prompt_booster
+
+        result = await prompt_booster(
+            prompt="a landscape",
+            type="images.generations",
+            model_slug="Flux1schnell",
         )
 
-        with patch("deapi_mcp.tools.prompt.get_client", return_value=mock_client):
-            from deapi_mcp.tools.prompt import prompt_booster
-
-            result = await prompt_booster(
-                prompt="a landscape",
-                type="images.generations",
-                model_slug="Flux1schnell",
-            )
-
-        assert result["success"] is True
-        assert result["prompt"] == "an enhanced beautiful landscape"
-        assert result["negative_prompt"] is None
-
-        call_kwargs = mock_client.post_sync.call_args.kwargs
-        assert call_kwargs["endpoint"] == "prompts/enhancements"
-        form_data = call_kwargs["data"]
+        assert result == {
+            "success": True,
+            "prompt": "a detailed prompt",
+            "negative_prompt": "blurry",
+        }
+        sent = fake_api.last("prompts/enhancements")
+        # The endpoint declares multipart/form-data, with or without an image.
+        form_data = sent["multipart"]
         assert form_data["prompt"] == "a landscape"
         assert form_data["type"] == "images.generations"
         assert form_data["model_slug"] == "Flux1schnell"
         assert "negative_prompt" not in form_data
-        assert call_kwargs.get("files") is None
+        assert "files" not in sent
 
-    @pytest.mark.asyncio
-    async def test_with_image_uploads_multipart(self):
-        mock_client = make_mock_client()
-        mock_client.post_sync = AsyncMock(return_value={"prompt": "x"})
+    async def test_with_image_uploads_multipart(self, fake_api):
+        from deapi_mcp.tools.prompt import prompt_booster
 
-        with patch("deapi_mcp.tools.prompt.get_client", return_value=mock_client):
-            from deapi_mcp.tools.prompt import prompt_booster
-
-            await prompt_booster(
-                prompt="edit this",
-                type="images.edits",
-                model_slug="Flux1schnell",
-                negative_prompt="ugly",
-                image=make_base64_image(),
-            )
-
-        call_kwargs = mock_client.post_sync.call_args.kwargs
-        assert call_kwargs["data"]["negative_prompt"] == "ugly"
-        assert call_kwargs["files"] is not None
-        assert "image" in call_kwargs["files"]
-
-    @pytest.mark.asyncio
-    async def test_api_error_returned_in_dict(self):
-        mock_client = make_mock_client()
-        from deapi_mcp.deapi_client import DeapiAPIError
-
-        mock_client.post_sync = AsyncMock(
-            side_effect=DeapiAPIError("No guide available", status_code=422)
+        await prompt_booster(
+            prompt="edit this",
+            type="images.edits",
+            model_slug="Flux1schnell",
+            negative_prompt="ugly",
+            image=make_base64_image(),
         )
 
-        with patch("deapi_mcp.tools.prompt.get_client", return_value=mock_client):
-            from deapi_mcp.tools.prompt import prompt_booster
+        assert fake_api.fields("prompts/enhancements")["negative_prompt"] == "ugly"
+        assert [f["field"] for f in fake_api.files("prompts/enhancements")] == ["image"]
 
+    async def test_api_error_returned_in_dict(self):
+        from deapi_mcp.tools.prompt import prompt_booster
+
+        refused = {"POST prompts/enhancements": [(422, {"message": "No guide available"}, {})]}
+        with fake_deapi("tok-tools", errors=refused):
             result = await prompt_booster(
                 prompt="test",
                 type="images.generations",
@@ -1178,30 +904,19 @@ class TestPromptBooster:
             )
 
         assert result["success"] is False
-        assert "API error" in result["error"]
+        assert result["error"] == "API error: No guide available"
 
 
 class TestPromptBoosterPrice:
-    @pytest.mark.asyncio
-    async def test_correct_endpoint(self):
-        mock_client = make_mock_client()
-        mock_client.calculate_price = AsyncMock(return_value={"price": 0.0001})
+    async def test_correct_endpoint(self, fake_api):
+        from deapi_mcp.tools.prompt import prompt_booster_price
 
-        with patch("deapi_mcp.tools.prompt.get_client", return_value=mock_client):
-            from deapi_mcp.tools.prompt import prompt_booster_price
+        result = await prompt_booster_price(
+            prompt="a landscape", type="images.generations", model_slug="Flux1schnell"
+        )
 
-            result = await prompt_booster_price(
-                prompt="a landscape",
-                type="images.generations",
-                model_slug="Flux1schnell",
-            )
-
-        assert result["success"] is True
-        assert result["price"] == 0.0001
-
-        call_kwargs = mock_client.calculate_price.call_args.kwargs
-        assert call_kwargs["endpoint"] == "prompts/enhancements/price"
-        assert call_kwargs["data"]["type"] == "images.generations"
+        assert result == {"success": True, "price": 0.0042}
+        assert fake_api.fields("prompts/enhancements/price")["type"] == "images.generations"
 
 
 # =============================================================================

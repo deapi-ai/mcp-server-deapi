@@ -1,0 +1,5000 @@
+{
+ "audio_to_video": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "files": [
+     {
+      "content_type": "audio/mpeg",
+      "field": "audio",
+      "filename": "audio.mp3",
+      "size": 32
+     },
+     {
+      "content_type": "image/png",
+      "field": "first_frame_image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "fps": "24",
+     "frames": "120",
+     "height": "768",
+     "model": "Ltx2_3_22B_Dist_INT8",
+     "prompt": "a singer",
+     "seed": "-1",
+     "width": "768"
+    },
+    "path": "videos/audio-syncs"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "audio_to_video_price": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "fps": 24,
+     "frames": 120,
+     "height": 768,
+     "model": "Ltx2_3_22B_Dist_INT8",
+     "width": 768
+    },
+    "method": "POST",
+    "path": "videos/audio-syncs/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "audio_transcription": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "audio/mpeg",
+      "field": "source_file",
+      "filename": "audio.mp3",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "include_ts": "0",
+     "lang": "en",
+     "model": "WhisperLargeV3Ct2",
+     "return_result_in_response": "1"
+    },
+    "path": "audio/transcriptions"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "language": "en",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "hello world",
+   "result_url": null,
+   "segments": [
+    {
+     "end": 1.0,
+     "start": 0.0,
+     "text": "hello world"
+    }
+   ],
+   "success": true,
+   "ts_level": "segment"
+  }
+ },
+ "audio_transcription_price": {
+  "requests": [
+   {
+    "json": {
+     "duration_seconds": 90,
+     "include_ts": false,
+     "lang": "en",
+     "model": "WhisperLargeV3Ct2"
+    },
+    "method": "POST",
+    "path": "audio/transcriptions/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "audio_transcription_sync": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "audio/mpeg",
+      "field": "source_file",
+      "filename": "audio.mp3",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "include_ts": "0",
+     "model": "FluidSpeechPro"
+    },
+    "path": "audio/transcriptions/sync"
+   }
+  ],
+  "result": {
+   "duration": 1.5,
+   "language": "en",
+   "price": 0.0001,
+   "request_id": "sync-1",
+   "result": "hello world",
+   "success": true
+  }
+ },
+ "audio_transcription_sync_price": {
+  "requests": [
+   {
+    "method": "POST",
+    "multipart": {
+     "duration_seconds": "12",
+     "model": "FluidSpeechPro"
+    },
+    "path": "audio/transcriptions/sync/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "audio_transcription_word_diarize": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "audio/mpeg",
+      "field": "source_file",
+      "filename": "audio.mp3",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "diarize": "1",
+     "include_ts": "1",
+     "model": "WhisperLargeV3Ct2",
+     "return_result_in_response": "0",
+     "ts_level": "word"
+    },
+    "path": "audio/transcriptions"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "language": "en",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "hello world",
+   "result_url": null,
+   "segments": [
+    {
+     "end": 1.0,
+     "start": 0.0,
+     "text": "hello world"
+    }
+   ],
+   "success": true,
+   "ts_level": "segment"
+  }
+ },
+ "audio_url_transcription": {
+  "requests": [
+   {
+    "json": {
+     "include_ts": false,
+     "model": "WhisperLargeV3Ct2",
+     "return_result_in_response": true,
+     "source_url": "https://example.com/a.mp3"
+    },
+    "method": "POST",
+    "path": "audio/transcriptions"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "language": "en",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "hello world",
+   "result_url": null,
+   "segments": [
+    {
+     "end": 1.0,
+     "start": 0.0,
+     "text": "hello world"
+    }
+   ],
+   "success": true,
+   "ts_level": "segment"
+  }
+ },
+ "audio_url_transcription_price": {
+  "requests": [
+   {
+    "json": {
+     "include_metadata": true,
+     "include_ts": false,
+     "model": "WhisperLargeV3Ct2",
+     "source_url": "https://example.com/a.mp3"
+    },
+    "method": "POST",
+    "path": "audio/transcriptions/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "check_job_status": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "jobs/job-42"
+   }
+  ],
+  "result": {
+   "job_id": "job-42",
+   "preview_url": null,
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "progress": 100.0,
+   "result_url": "https://cdn.example.com/results/job-42.bin",
+   "status": "done",
+   "success": true
+  }
+ },
+ "check_job_status_wait": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "jobs/job-42"
+   }
+  ],
+  "result": {
+   "done": true,
+   "job_id": "job-42",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-42.bin",
+   "status": "done",
+   "success": true
+  }
+ },
+ "create_api_key": {
+  "requests": [
+   {
+    "json": {
+     "limit": 5.0,
+     "name": "new"
+    },
+    "method": "POST",
+    "path": "keys"
+   }
+  ],
+  "result": {
+   "key": {
+    "active": true,
+    "id": 8,
+    "key": "example-secret",
+    "limit": null,
+    "name": "new",
+    "preview": "abcd",
+    "role": "api"
+   },
+   "note": "The secret is shown only once. Store it now; it cannot be read again.",
+   "success": true
+  }
+ },
+ "create_api_key_off": {
+  "requests": [],
+  "result": {
+   "action_url": "https://app.deapi.ai/settings/api-keys",
+   "changed": false,
+   "error": "Creating, changing and deleting API keys through MCP is turned off on this server. Do it in the deAPI dashboard.",
+   "success": false
+  }
+ },
+ "delete_api_key": {
+  "requests": [
+   {
+    "method": "DELETE",
+    "path": "keys/7"
+   }
+  ],
+  "result": {
+   "deleted": 7,
+   "success": true
+  }
+ },
+ "error_401": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account/balance"
+   }
+  ],
+  "result": {
+   "error": "API error: Unauthenticated. deAPI did not accept the API key (revoked, deleted or mistyped). Reconnect with a valid key from https://app.deapi.ai/settings/api-keys.",
+   "success": false
+  }
+ },
+ "error_403_ip": {
+  "requests": [
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   }
+  ],
+  "result": {
+   "error": "API error: The API key does not accept requests from this address: it has an IP allowlist, and calls reach deAPI from this MCP server, not from your device. Allow the server's address or remove the allowlist in the deAPI dashboard (https://app.deapi.ai/settings/api-keys), or connect with another key. (API: Forbidden.)",
+   "success": false
+  }
+ },
+ "error_403_role": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account"
+   }
+  ],
+  "result": {
+   "action_url": "https://app.deapi.ai/settings/api-keys",
+   "error": "This needs an ADMIN key. The key this connection uses is an API key, which can only read its own details and usage. Use the deAPI dashboard, or connect with an ADMIN key.",
+   "success": false
+  }
+ },
+ "error_403_suspended": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account/balance"
+   }
+  ],
+  "result": {
+   "error": "API error: The deAPI account is suspended, so the API refuses every request. Contact deAPI support. (API: Account suspended.)",
+   "success": false
+  }
+ },
+ "error_404_job": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "jobs/job-missing"
+   }
+  ],
+  "result": {
+   "error": "Job job-missing not found",
+   "job_id": "job-missing",
+   "success": false
+  }
+ },
+ "error_404_sync": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "audio/mpeg",
+      "field": "source_file",
+      "filename": "audio.mp3",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "include_ts": "0",
+     "model": "FluidSpeechPro"
+    },
+    "path": "audio/transcriptions/sync"
+   }
+  ],
+  "result": {
+   "error": "Synchronous transcription is not available for this request (HTTP 404 / 422 on `model`). Use audio_transcription instead. (API: Not Found)",
+   "success": false
+  }
+ },
+ "error_404_web": {
+  "requests": [
+   {
+    "json": {
+     "query": "deapi"
+    },
+    "method": "POST",
+    "path": "web/search"
+   }
+  ],
+  "result": {
+   "error": "Web search is not available for this account. Web search is in limited availability; accounts without access get a 404. (API: Not Found)",
+   "success": false
+  }
+ },
+ "error_410_retired": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "height": 768,
+     "model": "Flux1schnell",
+     "prompt": "a fox",
+     "seed": -1,
+     "steps": 4,
+     "width": 768
+    },
+    "method": "POST",
+    "path": "images/generations"
+   }
+  ],
+  "result": {
+   "error": "API error: The model 'Flux1schnell' has been retired (on 2026-10-01). Use 'ZImageTurbo_INT8' instead. Nothing was charged. (API: This model has been retired.)",
+   "success": false
+  }
+ },
+ "error_422_balance": {
+  "requests": [
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   }
+  ],
+  "result": {
+   "error": "API error: Insufficient balance.",
+   "success": false
+  }
+ },
+ "error_422_fields": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "height": 768,
+     "model": "Flux1schnell",
+     "prompt": "a fox",
+     "seed": -1,
+     "steps": 4,
+     "width": 99999
+    },
+    "method": "POST",
+    "path": "images/generations"
+   }
+  ],
+  "result": {
+   "error": "API error: The width field must not be greater than 2048. (and 1 more error) [width: The width field must not be greater than 2048.; steps: The steps field must not be greater than 10.]",
+   "success": false
+  }
+ },
+ "error_429_job_status": {
+  "requests": [
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "done": false,
+   "job_id": "job-1",
+   "message": "The job was submitted, but deAPI rate-limited the status check, so this call stopped waiting. Rate limited: try again in 20 s. Then call check_job_status(job_id='job-1', wait_seconds=45) to wait for it; repeat until done is true. Do not submit the job again: it is already paid for.",
+   "rate_limited": true,
+   "retry_after": 20,
+   "status": "processing",
+   "success": true
+  }
+ },
+ "error_429_read": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account/balance"
+   },
+   {
+    "method": "GET",
+    "path": "account/balance"
+   }
+  ],
+  "result": {
+   "balance": 12.5,
+   "currency": "USD",
+   "success": true
+  }
+ },
+ "error_429_write_long": {
+  "requests": [
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   }
+  ],
+  "result": {
+   "error": "API error: Too Many Attempts. Rate limited by deAPI: try again in 30 s. The request was not processed and nothing was charged.",
+   "success": false
+  }
+ },
+ "error_429_write_short": {
+  "requests": [
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   },
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   }
+  ],
+  "result": {
+   "error": "API error: Too Many Attempts. Rate limited by deAPI: try again in 2 s. The request was not processed and nothing was charged.",
+   "success": false
+  }
+ },
+ "error_500_read": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account/balance"
+   },
+   {
+    "method": "GET",
+    "path": "account/balance"
+   },
+   {
+    "method": "GET",
+    "path": "account/balance"
+   },
+   {
+    "method": "GET",
+    "path": "account/balance"
+   }
+  ],
+  "result": {
+   "error": "API error: Server Error",
+   "success": false
+  }
+ },
+ "error_500_write": {
+  "requests": [
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   }
+  ],
+  "result": {
+   "error": "API error: Server Error",
+   "success": false
+  }
+ },
+ "get_account": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account"
+   }
+  ],
+  "result": {
+   "account": {
+    "auto_topup": false,
+    "balance": 12.5,
+    "currency": "USD"
+   },
+   "success": true
+  }
+ },
+ "get_account_usage": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account/usage",
+    "query": {
+     "from": "2026-11-01",
+     "group_by": "model"
+    }
+   }
+  ],
+  "result": {
+   "success": true,
+   "usage": {
+    "cost": 1.25,
+    "errors": 0,
+    "groups": [],
+    "requests": 10
+   }
+  }
+ },
+ "get_api_key": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "key"
+   }
+  ],
+  "result": {
+   "key": {
+    "active": true,
+    "id": 7,
+    "limit": null,
+    "name": "ci",
+    "preview": "abcd",
+    "role": "api"
+   },
+   "success": true
+  }
+ },
+ "get_api_key_other": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "keys/7"
+   }
+  ],
+  "result": {
+   "key": {
+    "active": true,
+    "id": 7,
+    "limit": null,
+    "name": "ci",
+    "preview": "abcd",
+    "role": "api"
+   },
+   "success": true
+  }
+ },
+ "get_api_key_usage": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "keys/7/usage",
+    "query": {
+     "to": "2026-11-30"
+    }
+   }
+  ],
+  "result": {
+   "success": true,
+   "usage": {
+    "cost": 1.25,
+    "errors": 0,
+    "groups": [],
+    "requests": 10
+   }
+  }
+ },
+ "get_api_key_usage_self": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "key/usage"
+   }
+  ],
+  "result": {
+   "success": true,
+   "usage": {
+    "cost": 1.25,
+    "errors": 0,
+    "groups": [],
+    "requests": 10
+   }
+  }
+ },
+ "get_available_models": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   }
+  ],
+  "result": {
+   "count": 36,
+   "models": [
+    {
+     "inference_types": [
+      "txt2video"
+     ],
+     "info": {
+      "defaults": {
+       "fps": 24,
+       "frames": 97,
+       "height": 720,
+       "prompt": "Generate a test video",
+       "steps": 1,
+       "width": 1280
+      },
+      "features": {
+       "supports_guidance": false,
+       "supports_negative_prompt": false
+      },
+      "limits": {
+       "dimension_multiple": 8,
+       "max_fps": 24,
+       "max_frames": 193,
+       "max_height": 1920,
+       "max_pixels": 2073600,
+       "max_ratio": 1.78,
+       "max_side": 1920,
+       "max_steps": 1,
+       "max_width": 1920,
+       "min_fps": 24,
+       "min_frames": 97,
+       "min_height": 720,
+       "min_side": 720,
+       "min_steps": 1,
+       "min_width": 720
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Veo 3.1",
+     "slug": "veo-3.1",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "txt2video"
+     ],
+     "info": {
+      "defaults": {
+       "fps": 24,
+       "frames": 97,
+       "height": 720,
+       "prompt": "Generate a test video",
+       "steps": 1,
+       "width": 1280
+      },
+      "features": {
+       "supports_guidance": false,
+       "supports_negative_prompt": false
+      },
+      "limits": {
+       "dimension_multiple": 8,
+       "max_fps": 24,
+       "max_frames": 193,
+       "max_height": 1920,
+       "max_pixels": 2073600,
+       "max_ratio": 1.78,
+       "max_side": 1920,
+       "max_steps": 1,
+       "max_width": 1920,
+       "min_fps": 24,
+       "min_frames": 97,
+       "min_height": 720,
+       "min_side": 720,
+       "min_steps": 1,
+       "min_width": 720
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Veo 3.1 Fast",
+     "slug": "veo-3.1-fast",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "txt2video",
+      "img2video"
+     ],
+     "info": {
+      "defaults": {
+       "fps": 24,
+       "frames": 121,
+       "height": 720,
+       "prompt": "A red fox walks slowly through fresh snow in a quiet pine forest, soft morning light, cinematic",
+       "width": 1280
+      },
+      "features": {
+       "supports_audio_refs": null,
+       "supports_guidance": false,
+       "supports_image_refs": null,
+       "supports_last_frame": true,
+       "supports_negative_prompt": false,
+       "supports_steps": false,
+       "supports_video_refs": null
+      },
+      "limits": {
+       "dimension_multiple": 2,
+       "max_fps": 24,
+       "max_frames": 721,
+       "max_height": 1920,
+       "max_pixels": 2722000,
+       "max_ratio": 2.34,
+       "max_ref_audio_duration": 0,
+       "max_ref_audios": 0,
+       "max_ref_files": 0,
+       "max_ref_images": 0,
+       "max_ref_video_duration": null,
+       "max_ref_videos": 0,
+       "max_side": null,
+       "max_width": 2520,
+       "min_fps": 24,
+       "min_frames": 73,
+       "min_height": 720,
+       "min_ref_audio_duration": 0,
+       "min_ref_video_duration": null,
+       "min_side": null,
+       "min_width": 720
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Kling 4.0",
+     "slug": "kling-4",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "img2img",
+      "txt2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 768,
+       "prompt": "Ai image",
+       "quality": "medium",
+       "width": 1024
+      },
+      "features": {
+       "supports_custom_output_size": true,
+       "supports_guidance": false,
+       "supports_negative_prompt": false,
+       "supports_quality": true,
+       "supports_steps": false
+      },
+      "limits": {
+       "dimension_multiple": 16,
+       "max_height": 3840,
+       "max_input_images": 5,
+       "max_pixels": 8294400,
+       "max_ratio": 3,
+       "max_side": 3840,
+       "max_width": 3840,
+       "min_height": 640,
+       "min_side": 640,
+       "min_width": 640,
+       "quality_options": [
+        "low",
+        "medium",
+        "high",
+        "auto"
+       ],
+       "resolution_step": 16
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "GPT Image 2.6",
+     "slug": "gpt-image-2.6",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "img2video",
+      "txt2video"
+     ],
+     "info": {
+      "defaults": {
+       "fps": 24,
+       "frames": 121,
+       "height": 720,
+       "prompt": "Generate video",
+       "width": 1280
+      },
+      "features": {
+       "supports_audio_refs": true,
+       "supports_guidance": false,
+       "supports_image_refs": true,
+       "supports_last_frame": true,
+       "supports_negative_prompt": false,
+       "supports_steps": false,
+       "supports_video_refs": true
+      },
+      "limits": {
+       "dimension_multiple": 2,
+       "max_fps": 24,
+       "max_frames": 721,
+       "max_height": 2206,
+       "max_pixels": 2090000,
+       "max_ratio": 2.34,
+       "max_ref_audio_duration": 30.2,
+       "max_ref_audios": 3,
+       "max_ref_files": 12,
+       "max_ref_image_ratio": 4,
+       "max_ref_images": 9,
+       "max_ref_video_duration": 30.2,
+       "max_ref_videos": 1,
+       "max_side": 2206,
+       "max_width": 2206,
+       "min_fps": 24,
+       "min_frames": 97,
+       "min_height": 432,
+       "min_ref_audio_duration": 1.8,
+       "min_ref_image_ratio": 0.25,
+       "min_ref_video_duration": 1.8,
+       "min_side": 432,
+       "min_width": 432
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Seedance 2.5",
+     "slug": "seedance-2.5",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "img2txt"
+     ],
+     "info": {
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 4096,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_width": 4096,
+       "min_height": 127,
+       "min_side": null,
+       "min_width": 128
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "LightOnOCR-3-4B",
+     "slug": "LightOnOcr_3_4B_Q8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2img",
+      "img2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 1024,
+       "prompt": "test",
+       "quality": null,
+       "width": 1024
+      },
+      "features": {
+       "supports_custom_output_size": true,
+       "supports_guidance": false,
+       "supports_negative_prompt": false,
+       "supports_quality": false,
+       "supports_steps": false
+      },
+      "limits": {
+       "dimension_multiple": 16,
+       "max_height": 11712,
+       "max_input_images": 5,
+       "max_pixels": 17203200,
+       "max_ratio": 8.4,
+       "max_side": 11712,
+       "max_width": 11712,
+       "min_height": 352,
+       "min_side": 352,
+       "min_width": 352,
+       "quality_options": [],
+       "resolution_step": 16
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Nano Banana 2.1",
+     "slug": "nano-banana-2.1",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "txt2music"
+     ],
+     "info": {
+      "defaults": {
+       "format": "mp3"
+      },
+      "features": {
+       "supports_bpm": true,
+       "supports_keyscale": true,
+       "supports_reference_audio": true,
+       "supports_timesignature": true,
+       "supports_vocal_language": true
+      },
+      "limits": {
+       "max_bpm": 30,
+       "max_caption": 2000,
+       "max_duration": 300,
+       "max_duration_by_format": {
+        "mp3": 2595
+       },
+       "max_guidance": 1.7,
+       "max_ref_audio_duration": 0,
+       "max_steps": 30,
+       "min_bpm": 30,
+       "min_caption": 3,
+       "min_duration": 20,
+       "min_guidance": 1.7,
+       "min_ref_audio_duration": 0,
+       "min_steps": 30,
+       "output_formats": [
+        "mp3"
+       ]
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "MiniMax Music3 11B INT8",
+     "slug": "MiniMaxMusic3_11B_INT8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2img",
+      "img2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 768,
+       "prompt": "a",
+       "quality": "high",
+       "width": 1024
+      },
+      "features": {
+       "supports_custom_output_size": true,
+       "supports_guidance": false,
+       "supports_negative_prompt": false,
+       "supports_quality": true,
+       "supports_steps": false
+      },
+      "limits": {
+       "dimension_multiple": 16,
+       "max_height": 3840,
+       "max_input_images": 5,
+       "max_pixels": 8294400,
+       "max_ratio": 3,
+       "max_side": 3840,
+       "max_width": 3840,
+       "min_height": 640,
+       "min_side": 640,
+       "min_width": 640,
+       "quality_options": [
+        "low",
+        "medium",
+        "high",
+        "auto"
+       ],
+       "resolution_step": 16
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "GPT Image 2.5",
+     "slug": "gpt-image-2.5",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "video2desc",
+      "video_file2desc"
+     ],
+     "info": {
+      "features": {
+       "supports_presets": true
+      },
+      "limits": {
+       "available_presets": [
+        "fast",
+        "balanced",
+        "detail"
+       ],
+       "max_video_duration_seconds": 7200
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Marlin 2B",
+     "slug": "Marlin_2B",
+     "spec": null,
+     "status": "standard_model",
+     "tags": [
+      "new"
+     ]
+    },
+    {
+     "inference_types": [
+      "img2video",
+      "txt2video",
+      "audio2video"
+     ],
+     "info": {
+      "defaults": {
+       "fps": 24,
+       "frames": 120,
+       "height": 768,
+       "prompt": "Prompt",
+       "width": 768
+      },
+      "features": {
+       "supports_audio_refs": null,
+       "supports_guidance": false,
+       "supports_image_refs": null,
+       "supports_last_frame": true,
+       "supports_negative_prompt": false,
+       "supports_steps": false,
+       "supports_video_refs": null
+      },
+      "limits": {
+       "dimension_multiple": 64,
+       "max_fps": 24,
+       "max_frames": 241,
+       "max_height": 1344,
+       "max_pixels": 1032192,
+       "max_ratio": 2,
+       "max_ref_audio_duration": 10,
+       "max_ref_audios": null,
+       "max_ref_files": null,
+       "max_ref_images": null,
+       "max_ref_video_duration": null,
+       "max_ref_videos": null,
+       "max_side": 1344,
+       "max_width": 1344,
+       "min_fps": 24,
+       "min_frames": 49,
+       "min_height": 512,
+       "min_ref_audio_duration": 1,
+       "min_ref_video_duration": null,
+       "min_side": 512,
+       "min_width": 512
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "LTX-2.5 22B Distilled INT8",
+     "slug": "Ltx2_5_22B_Dist_INT8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": [
+      "new"
+     ]
+    },
+    {
+     "inference_types": [
+      "img2video",
+      "txt2video"
+     ],
+     "info": {
+      "defaults": {
+       "fps": 24,
+       "frames": 124,
+       "height": 768,
+       "prompt": "Prompt",
+       "width": 1344
+      },
+      "features": {
+       "supports_audio_refs": true,
+       "supports_guidance": false,
+       "supports_image_refs": true,
+       "supports_last_frame": true,
+       "supports_negative_prompt": false,
+       "supports_steps": false,
+       "supports_video_refs": true
+      },
+      "limits": {
+       "dimension_multiple": 32,
+       "max_fps": 24,
+       "max_frames": 243,
+       "max_height": 1344,
+       "max_pixels": 1032192,
+       "max_ratio": null,
+       "max_ref_audio_duration": 10,
+       "max_ref_audios": 3,
+       "max_ref_files": 3,
+       "max_ref_image_ratio": 4,
+       "max_ref_images": 3,
+       "max_ref_video_duration": 2.3,
+       "max_ref_videos": 1,
+       "max_side": 1344,
+       "max_width": 1344,
+       "min_fps": 24,
+       "min_frames": 56,
+       "min_height": 512,
+       "min_ref_audio_duration": 1,
+       "min_ref_image_ratio": 0.25,
+       "min_ref_video_duration": 0.5,
+       "min_side": 512,
+       "min_width": 512
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "MiniMax H3 33B Turbo INT8",
+     "slug": "MiniMaxH3_33B_Turbo_INT8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": [
+      "new"
+     ]
+    },
+    {
+     "inference_types": [
+      "audio2text",
+      "video2text",
+      "audio_file2text",
+      "video_file2text"
+     ],
+     "info": {
+      "features": {
+       "supports_diarization": true,
+       "supports_timestamps": true
+      },
+      "limits": {
+       "languages": [],
+       "output_format": "json",
+       "timestamp_levels": [
+        "segment",
+        "word"
+       ]
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Whisper Large V3 CT2",
+     "slug": "WhisperLargeV3Ct2",
+     "spec": null,
+     "status": "standard_model",
+     "tags": [
+      "new"
+     ]
+    },
+    {
+     "inference_types": [
+      "txt2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 1024,
+       "prompt": "abc",
+       "quality": null,
+       "width": 1024
+      },
+      "features": {
+       "supports_custom_output_size": false,
+       "supports_guidance": false,
+       "supports_negative_prompt": false,
+       "supports_quality": false,
+       "supports_steps": false
+      },
+      "limits": {
+       "dimension_multiple": 16,
+       "max_height": 4096,
+       "max_input_images": 5,
+       "max_pixels": 16777216,
+       "max_ratio": 8.4,
+       "max_side": 4096,
+       "max_width": 4096,
+       "min_height": 176,
+       "min_side": 176,
+       "min_width": 176,
+       "quality_options": [],
+       "resolution_step": 16
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Nano Banana 2",
+     "slug": "nano-banana-2",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "img2img",
+      "txt2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 1024,
+       "prompt": "a",
+       "quality": "medium",
+       "width": 1024
+      },
+      "features": {
+       "supports_custom_output_size": false,
+       "supports_guidance": false,
+       "supports_negative_prompt": false,
+       "supports_quality": true,
+       "supports_steps": false
+      },
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 2048,
+       "max_input_images": 2,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_width": 2048,
+       "min_height": 512,
+       "min_side": null,
+       "min_width": 512,
+       "quality_options": [
+        "low",
+        "medium",
+        "high",
+        "auto"
+       ],
+       "resolution_step": 64
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "GPT Image 2",
+     "slug": "gpt-image-2",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "img2img",
+      "txt2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 1024,
+       "prompt": "a",
+       "quality": "medium",
+       "width": 1024
+      },
+      "features": {
+       "supports_custom_output_size": false,
+       "supports_guidance": false,
+       "supports_negative_prompt": false,
+       "supports_quality": true,
+       "supports_steps": false
+      },
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 1536,
+       "max_input_images": 2,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_width": 1536,
+       "min_height": 1024,
+       "min_side": null,
+       "min_width": 1024,
+       "quality_options": [
+        "low",
+        "medium",
+        "high"
+       ],
+       "resolution_step": 64
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "GPT Image 1.5",
+     "slug": "gpt-image-1.5",
+     "spec": null,
+     "status": "test_model",
+     "tags": [
+      "external"
+     ]
+    },
+    {
+     "inference_types": [
+      "txt2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 768,
+       "negative_prompt": "Negative prompt",
+       "quality": null,
+       "steps": 8,
+       "width": 768
+      },
+      "features": {
+       "supports_guidance": false,
+       "supports_negative_prompt": true,
+       "supports_quality": null,
+       "supports_steps": true
+      },
+      "limits": {
+       "dimension_multiple": 16,
+       "max_height": 2048,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_steps": 16,
+       "max_width": 2048,
+       "min_height": 128,
+       "min_side": null,
+       "min_steps": 4,
+       "min_width": 128,
+       "quality_options": [],
+       "resolution_step": 16
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Z-Anime Distill 8-Step INT8",
+     "slug": "ZAnimeDistill_8Step_INT8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "vid-upscale"
+     ],
+     "info": {
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 1344,
+       "max_pixels": 1032192,
+       "max_ratio": null,
+       "max_scale": 4,
+       "max_side": 1344,
+       "max_video_duration_seconds": 11,
+       "max_width": 1344,
+       "min_height": 128,
+       "min_scale": 2,
+       "min_side": 128,
+       "min_width": 128
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "FlashVSR Tiny",
+     "slug": "FlashVSR_Tiny",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "vid-upscale"
+     ],
+     "info": {
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 1344,
+       "max_pixels": 1032192,
+       "max_ratio": null,
+       "max_scale": null,
+       "max_side": 1344,
+       "max_video_duration_seconds": 20,
+       "max_width": 1344,
+       "min_height": 128,
+       "min_scale": null,
+       "min_side": 128,
+       "min_width": 128
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "RealESRGAN Video x2",
+     "slug": "RealESRGAN_Vid_x2",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "vid-upscale"
+     ],
+     "info": {
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 1344,
+       "max_pixels": 1032192,
+       "max_ratio": null,
+       "max_scale": null,
+       "max_side": 1344,
+       "max_video_duration_seconds": 15,
+       "max_width": 1344,
+       "min_height": 128,
+       "min_scale": null,
+       "min_side": 128,
+       "min_width": 128
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "RealESRGAN Video x4",
+     "slug": "RealESRGAN_Vid_x4",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2music"
+     ],
+     "info": {
+      "defaults": {
+       "format": "mp3"
+      },
+      "features": {
+       "supports_bpm": true,
+       "supports_keyscale": true,
+       "supports_reference_audio": true,
+       "supports_timesignature": true,
+       "supports_vocal_language": true
+      },
+      "limits": {
+       "max_bpm": 200,
+       "max_caption": 300,
+       "max_duration": 300,
+       "max_duration_by_format": {
+        "mp3": 2595
+       },
+       "max_guidance": 20,
+       "max_ref_audio_duration": 60,
+       "max_steps": 100,
+       "min_bpm": 50,
+       "min_caption": 3,
+       "min_duration": 30,
+       "min_guidance": 3,
+       "min_ref_audio_duration": 5,
+       "min_steps": 5,
+       "output_formats": [
+        "mp3"
+       ]
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "ACE-Step 1.5 XL Base INT8",
+     "slug": "AceStep_1_5_XL_Base_INT8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2music"
+     ],
+     "info": {
+      "defaults": {
+       "format": "mp3",
+       "guidance": 1,
+       "steps": 8
+      },
+      "features": {
+       "supports_bpm": true,
+       "supports_keyscale": true,
+       "supports_reference_audio": true,
+       "supports_timesignature": true,
+       "supports_vocal_language": true
+      },
+      "limits": {
+       "max_bpm": 200,
+       "max_caption": 300,
+       "max_duration": 300,
+       "max_duration_by_format": {
+        "mp3": 2595
+       },
+       "max_guidance": 1,
+       "max_ref_audio_duration": 60,
+       "max_steps": 8,
+       "min_bpm": 50,
+       "min_caption": 3,
+       "min_duration": 10,
+       "min_guidance": 1,
+       "min_ref_audio_duration": 5,
+       "min_steps": 8,
+       "output_formats": [
+        "mp3"
+       ]
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "ACE-Step 1.5 XL Turbo INT8",
+     "slug": "AceStep_1_5_XL_Turbo_INT8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "img2video",
+      "txt2video",
+      "audio2video"
+     ],
+     "info": {
+      "defaults": {
+       "fps": 24,
+       "frames": 120,
+       "height": 768,
+       "prompt": "Prompt",
+       "width": 768
+      },
+      "features": {
+       "supports_audio_refs": null,
+       "supports_guidance": false,
+       "supports_image_refs": null,
+       "supports_last_frame": true,
+       "supports_negative_prompt": false,
+       "supports_steps": false,
+       "supports_video_refs": null
+      },
+      "limits": {
+       "dimension_multiple": null,
+       "max_fps": 24,
+       "max_frames": 241,
+       "max_height": 1024,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_ref_audio_duration": 11,
+       "max_ref_audios": null,
+       "max_ref_files": null,
+       "max_ref_images": null,
+       "max_ref_video_duration": null,
+       "max_ref_videos": null,
+       "max_side": null,
+       "max_width": 1024,
+       "min_fps": 24,
+       "min_frames": 49,
+       "min_height": 512,
+       "min_ref_audio_duration": 1,
+       "min_ref_video_duration": null,
+       "min_side": null,
+       "min_width": 512
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "LTX-2.3 22B Distilled INT8",
+     "slug": "Ltx2_3_22B_Dist_INT8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2audio"
+     ],
+     "info": {
+      "defaults": {
+       "format": "mp3",
+       "lang": "English",
+       "sample_rate": 24000,
+       "speed": 1,
+       "voice": "default"
+      },
+      "features": {
+       "supports_custom_voice": false,
+       "supports_voice_clone": false,
+       "supports_voice_design": true
+      },
+      "limits": {
+       "available_ratios": [
+        24000
+       ],
+       "max_ref_audio_duration": null,
+       "max_speed": 1,
+       "max_text": 5000,
+       "min_ref_audio_duration": null,
+       "min_speed": 1,
+       "min_text": 10,
+       "output_formats": [
+        "mp3"
+       ]
+      }
+     },
+     "languages": [
+      {
+       "name": "English",
+       "slug": "English",
+       "voices": []
+      },
+      {
+       "name": "Italian",
+       "slug": "Italian",
+       "voices": []
+      },
+      {
+       "name": "Spanish",
+       "slug": "Spanish",
+       "voices": []
+      },
+      {
+       "name": "Portuguese",
+       "slug": "Portuguese",
+       "voices": []
+      },
+      {
+       "name": "Russian",
+       "slug": "Russian",
+       "voices": []
+      },
+      {
+       "name": "French",
+       "slug": "French",
+       "voices": []
+      },
+      {
+       "name": "German",
+       "slug": "German",
+       "voices": []
+      },
+      {
+       "name": "Korean",
+       "slug": "Korean",
+       "voices": []
+      },
+      {
+       "name": "Japanese",
+       "slug": "Japanese",
+       "voices": []
+      },
+      {
+       "name": "Chinese",
+       "slug": "Chinese",
+       "voices": []
+      }
+     ],
+     "loras": null,
+     "name": "Qwen3 TTS VoiceDesign",
+     "slug": "Qwen3_TTS_12Hz_1_7B_VoiceDesign",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2audio"
+     ],
+     "info": {
+      "defaults": {
+       "format": "mp3",
+       "lang": "English",
+       "sample_rate": 24000,
+       "speed": 1,
+       "voice": "default"
+      },
+      "features": {
+       "supports_custom_voice": false,
+       "supports_voice_clone": true,
+       "supports_voice_design": false
+      },
+      "limits": {
+       "available_ratios": [
+        24000
+       ],
+       "max_ref_audio_duration": 15,
+       "max_speed": 1,
+       "max_text": 5000,
+       "min_ref_audio_duration": 5,
+       "min_speed": 1,
+       "min_text": 10,
+       "output_formats": [
+        "mp3"
+       ]
+      }
+     },
+     "languages": [
+      {
+       "name": "English",
+       "slug": "English",
+       "voices": []
+      },
+      {
+       "name": "Italian",
+       "slug": "Italian",
+       "voices": []
+      },
+      {
+       "name": "Spanish",
+       "slug": "Spanish",
+       "voices": []
+      },
+      {
+       "name": "Portuguese",
+       "slug": "Portuguese",
+       "voices": []
+      },
+      {
+       "name": "Russian",
+       "slug": "Russian",
+       "voices": []
+      },
+      {
+       "name": "French",
+       "slug": "French",
+       "voices": []
+      },
+      {
+       "name": "German",
+       "slug": "German",
+       "voices": []
+      },
+      {
+       "name": "Korean",
+       "slug": "Korean",
+       "voices": []
+      },
+      {
+       "name": "Japanese",
+       "slug": "Japanese",
+       "voices": []
+      },
+      {
+       "name": "Chinese",
+       "slug": "Chinese",
+       "voices": []
+      }
+     ],
+     "loras": null,
+     "name": "Qwen3 TTS VoiceClone",
+     "slug": "Qwen3_TTS_12Hz_1_7B_Base",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2audio"
+     ],
+     "info": {
+      "defaults": {
+       "format": "mp3",
+       "lang": "English",
+       "sample_rate": 24000,
+       "speed": 1,
+       "voice": "Vivian"
+      },
+      "features": {
+       "supports_custom_voice": true,
+       "supports_voice_clone": false,
+       "supports_voice_design": false
+      },
+      "limits": {
+       "available_ratios": [
+        24000
+       ],
+       "max_ref_audio_duration": null,
+       "max_speed": 1,
+       "max_text": 5000,
+       "min_ref_audio_duration": null,
+       "min_speed": 1,
+       "min_text": 10,
+       "output_formats": [
+        "mp3"
+       ]
+      }
+     },
+     "languages": [
+      {
+       "name": "Chinese",
+       "slug": "Chinese",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "English",
+       "slug": "English",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "Japanese",
+       "slug": "Japanese",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "Korean",
+       "slug": "Korean",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "German",
+       "slug": "German",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "French",
+       "slug": "French",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "Russian",
+       "slug": "Russian",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "Portuguese",
+       "slug": "Portuguese",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "Spanish",
+       "slug": "Spanish",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      },
+      {
+       "name": "Italian",
+       "slug": "Italian",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Vivian",
+         "slug": "Vivian"
+        },
+        {
+         "gender": "female",
+         "name": "Serena",
+         "slug": "Serena"
+        },
+        {
+         "gender": "male",
+         "name": "Uncle_Fu",
+         "slug": "Uncle_Fu"
+        },
+        {
+         "gender": "male",
+         "name": "Dylan",
+         "slug": "Dylan"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "Eric"
+        },
+        {
+         "gender": "male",
+         "name": "Ryan",
+         "slug": "Ryan"
+        },
+        {
+         "gender": "male",
+         "name": "Aiden",
+         "slug": "Aiden"
+        },
+        {
+         "gender": "female",
+         "name": "Ono_Anna",
+         "slug": "Ono_Anna"
+        },
+        {
+         "gender": "female",
+         "name": "Sohee",
+         "slug": "Sohee"
+        }
+       ]
+      }
+     ],
+     "loras": null,
+     "name": "Qwen3 TTS CustomVoice",
+     "slug": "Qwen3_TTS_12Hz_1_7B_CustomVoice",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2audio"
+     ],
+     "info": {
+      "defaults": {
+       "format": "mp3",
+       "lang": "en",
+       "sample_rate": 24000,
+       "speed": 1,
+       "voice": "default"
+      },
+      "features": {
+       "supports_custom_voice": true,
+       "supports_voice_clone": false,
+       "supports_voice_design": false
+      },
+      "limits": {
+       "available_ratios": [
+        24000
+       ],
+       "max_ref_audio_duration": null,
+       "max_speed": 1,
+       "max_text": 2000,
+       "min_ref_audio_duration": null,
+       "min_speed": 1,
+       "min_text": 10,
+       "output_formats": [
+        "mp3"
+       ]
+      }
+     },
+     "languages": [
+      {
+       "name": "Arabic",
+       "slug": "ar",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Danish",
+       "slug": "da",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "German",
+       "slug": "de",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Greek",
+       "slug": "el",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "English",
+       "slug": "en",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Spanish",
+       "slug": "es",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Finnish",
+       "slug": "fi",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "French",
+       "slug": "fr",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Hebrew",
+       "slug": "he",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Hindi",
+       "slug": "hi",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Italian",
+       "slug": "it",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Japanese",
+       "slug": "ja",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Korean",
+       "slug": "ko",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Malay",
+       "slug": "ms",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Dutch",
+       "slug": "nl",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Norwegian",
+       "slug": "no",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Polish",
+       "slug": "pl",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Portuguese",
+       "slug": "pt",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Russian",
+       "slug": "ru",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Swedish",
+       "slug": "sv",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Swahili",
+       "slug": "sw",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Turkish",
+       "slug": "tr",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      },
+      {
+       "name": "Chinese",
+       "slug": "zh",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Default",
+         "slug": "default"
+        }
+       ]
+      }
+     ],
+     "loras": null,
+     "name": "Chatterbox",
+     "slug": "Chatterbox",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2img",
+      "img2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 1024,
+       "prompt": "Prompt",
+       "quality": null,
+       "steps": 4,
+       "width": 1024
+      },
+      "features": {
+       "supports_custom_output_size": true,
+       "supports_guidance": false,
+       "supports_negative_prompt": false,
+       "supports_quality": null,
+       "supports_steps": true
+      },
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 1536,
+       "max_input_images": 3,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_steps": 4,
+       "max_width": 1536,
+       "min_height": 256,
+       "min_side": null,
+       "min_steps": 4,
+       "min_width": 256,
+       "quality_options": [],
+       "resolution_step": 16
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "FLUX.2 Klein 4B BF16",
+     "slug": "Flux_2_Klein_4B_BF16",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "img-upscale"
+     ],
+     "info": {
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 2048,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_width": 2048,
+       "min_height": 128,
+       "min_side": null,
+       "min_width": 128
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "RealESRGAN x4",
+     "slug": "RealESRGAN_x4",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "img-rmbg"
+     ],
+     "info": {
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 2048,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_width": 2048,
+       "min_height": 128,
+       "min_side": null,
+       "min_width": 128
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Ben2",
+     "slug": "Ben2",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 768,
+       "negative_prompt": "Negative prompt",
+       "quality": null,
+       "steps": 8,
+       "width": 768
+      },
+      "features": {
+       "supports_guidance": false,
+       "supports_negative_prompt": true,
+       "supports_quality": null,
+       "supports_steps": true
+      },
+      "limits": {
+       "dimension_multiple": 16,
+       "max_height": 2048,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_steps": 50,
+       "max_width": 2048,
+       "min_height": 128,
+       "min_side": null,
+       "min_steps": 1,
+       "min_width": 128,
+       "quality_options": [],
+       "resolution_step": 16
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Z-Image-Turbo INT8",
+     "slug": "ZImageTurbo_INT8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "img2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 768,
+       "negative_prompt": "Negative prompt",
+       "prompt": "Prompt",
+       "quality": null,
+       "steps": 40,
+       "width": 768
+      },
+      "features": {
+       "supports_custom_output_size": false,
+       "supports_guidance": false,
+       "supports_negative_prompt": true,
+       "supports_quality": null,
+       "supports_steps": true
+      },
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 1024,
+       "max_input_images": 1,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_steps": 50,
+       "max_width": 1024,
+       "min_height": 256,
+       "min_side": null,
+       "min_steps": 1,
+       "min_width": 256,
+       "quality_options": []
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "Qwen-Image-Edit Plus NF4",
+     "slug": "QwenImageEdit_Plus_NF4",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "img2video",
+      "txt2video"
+     ],
+     "info": {
+      "defaults": {
+       "fps": 30,
+       "frames": 120,
+       "height": 512,
+       "negative_prompt": "Negative prompt",
+       "prompt": "Prompt",
+       "steps": 1,
+       "width": 512
+      },
+      "features": {
+       "supports_audio_refs": null,
+       "supports_guidance": false,
+       "supports_image_refs": null,
+       "supports_last_frame": true,
+       "supports_negative_prompt": true,
+       "supports_steps": true,
+       "supports_video_refs": null
+      },
+      "limits": {
+       "dimension_multiple": null,
+       "max_fps": 30,
+       "max_frames": 120,
+       "max_height": 768,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_ref_audio_duration": null,
+       "max_ref_audios": null,
+       "max_ref_files": null,
+       "max_ref_images": null,
+       "max_ref_video_duration": null,
+       "max_ref_videos": null,
+       "max_side": null,
+       "max_steps": 1,
+       "max_width": 768,
+       "min_fps": 30,
+       "min_frames": 30,
+       "min_height": 256,
+       "min_ref_audio_duration": null,
+       "min_ref_video_duration": null,
+       "min_side": null,
+       "min_steps": 1,
+       "min_width": 256
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "LTX-Video-0.9.8 13B",
+     "slug": "Ltxv_13B_0_9_8_Distilled_FP8",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2embedding"
+     ],
+     "info": {
+      "limits": {
+       "max_input_tokens": 8192,
+       "max_total_tokens": 245760
+      }
+     },
+     "languages": null,
+     "loras": null,
+     "name": "BGE M3",
+     "slug": "Bge_M3_FP16",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2audio"
+     ],
+     "info": {
+      "defaults": {
+       "format": "mp3",
+       "lang": "en-us",
+       "sample_rate": 24000,
+       "speed": 1,
+       "voice": "af_alloy"
+      },
+      "features": {
+       "supports_custom_voice": true,
+       "supports_voice_clone": false,
+       "supports_voice_design": false
+      },
+      "limits": {
+       "available_ratios": [
+        24000
+       ],
+       "max_ref_audio_duration": null,
+       "max_speed": 2,
+       "max_text": 10001,
+       "min_ref_audio_duration": null,
+       "min_speed": 0.5,
+       "min_text": 3,
+       "output_formats": [
+        "mp3"
+       ]
+      }
+     },
+     "languages": [
+      {
+       "name": "English (US)",
+       "slug": "en-us",
+       "voices": [
+        {
+         "gender": "male",
+         "name": "Alloy",
+         "slug": "af_alloy"
+        },
+        {
+         "gender": "female",
+         "name": "Aoede",
+         "slug": "af_aoede"
+        },
+        {
+         "gender": "female",
+         "name": "Bella",
+         "slug": "af_bella"
+        },
+        {
+         "gender": "female",
+         "name": "Heart",
+         "slug": "af_heart"
+        },
+        {
+         "gender": "female",
+         "name": "Jessica",
+         "slug": "af_jessica"
+        },
+        {
+         "gender": "female",
+         "name": "Kore",
+         "slug": "af_kore"
+        },
+        {
+         "gender": "female",
+         "name": "Nicole",
+         "slug": "af_nicole"
+        },
+        {
+         "gender": "female",
+         "name": "Nova",
+         "slug": "af_nova"
+        },
+        {
+         "gender": "female",
+         "name": "River",
+         "slug": "af_river"
+        },
+        {
+         "gender": "female",
+         "name": "Sarah",
+         "slug": "af_sarah"
+        },
+        {
+         "gender": "female",
+         "name": "Sky",
+         "slug": "af_sky"
+        },
+        {
+         "gender": "male",
+         "name": "Adam",
+         "slug": "am_adam"
+        },
+        {
+         "gender": "male",
+         "name": "Echo",
+         "slug": "am_echo"
+        },
+        {
+         "gender": "male",
+         "name": "Eric",
+         "slug": "am_eric"
+        },
+        {
+         "gender": "male",
+         "name": "Fenrir",
+         "slug": "am_fenrir"
+        },
+        {
+         "gender": "male",
+         "name": "Liam",
+         "slug": "am_liam"
+        },
+        {
+         "gender": "male",
+         "name": "Michael",
+         "slug": "am_michael"
+        },
+        {
+         "gender": "male",
+         "name": "Onyx",
+         "slug": "am_onyx"
+        },
+        {
+         "gender": "male",
+         "name": "Puck",
+         "slug": "am_puck"
+        },
+        {
+         "gender": "male",
+         "name": "Santa",
+         "slug": "am_santa"
+        }
+       ]
+      },
+      {
+       "name": "English (GB)",
+       "slug": "en-gb",
+       "voices": [
+        {
+         "gender": "female",
+         "name": "Alice",
+         "slug": "bf_alice"
+        },
+        {
+         "gender": "female",
+         "name": "Emma",
+         "slug": "bf_emma"
+        },
+        {
+         "gender": "female",
+         "name": "Isabella",
+         "slug": "bf_isabella"
+        },
+        {
+         "gender": "female",
+         "name": "Lily",
+         "slug": "bf_lily"
+        },
+        {
+         "gender": "male",
+         "name": "Daniel",
+         "slug": "bm_daniel"
+        },
+        {
+         "gender": "male",
+         "name": "Fable",
+         "slug": "bm_fable"
+        },
+        {
+         "gender": "male",
+         "name": "George",
+         "slug": "bm_george"
+        },
+        {
+         "gender": "male",
+         "name": "Lewis",
+         "slug": "bm_lewis"
+        }
+       ]
+      },
+      {
+       "name": "Spain",
+       "slug": "es",
+       "voices": [
+        {
+         "gender": "female",
+         "name": "Dora",
+         "slug": "ef_dora"
+        },
+        {
+         "gender": "male",
+         "name": "Alex",
+         "slug": "em_alex"
+        },
+        {
+         "gender": "male",
+         "name": "Santa",
+         "slug": "em_santa"
+        }
+       ]
+      },
+      {
+       "name": "France",
+       "slug": "fr-fr",
+       "voices": [
+        {
+         "gender": "female",
+         "name": "Siwis",
+         "slug": "ff_siwis"
+        }
+       ]
+      },
+      {
+       "name": "Hindi",
+       "slug": "hi",
+       "voices": [
+        {
+         "gender": "female",
+         "name": "Alpha",
+         "slug": "hf_alpha"
+        },
+        {
+         "gender": "female",
+         "name": "Beta",
+         "slug": "hf_beta"
+        },
+        {
+         "gender": "male",
+         "name": "Omega",
+         "slug": "hm_omega"
+        },
+        {
+         "gender": "male",
+         "name": "Psi",
+         "slug": "hm_psi"
+        }
+       ]
+      },
+      {
+       "name": "Italian",
+       "slug": "it",
+       "voices": [
+        {
+         "gender": "female",
+         "name": "Sara",
+         "slug": "if_sara"
+        },
+        {
+         "gender": "male",
+         "name": "Nicola",
+         "slug": "im_nicola"
+        }
+       ]
+      },
+      {
+       "name": "Portugal (BR)",
+       "slug": "pt-br",
+       "voices": [
+        {
+         "gender": "female",
+         "name": "Dora",
+         "slug": "pf_dora"
+        },
+        {
+         "gender": "male",
+         "name": "Alex",
+         "slug": "pm_alex"
+        },
+        {
+         "gender": "male",
+         "name": "Santa",
+         "slug": "pm_santa"
+        }
+       ]
+      }
+     ],
+     "loras": null,
+     "name": "Kokoro",
+     "slug": "Kokoro",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    },
+    {
+     "inference_types": [
+      "txt2img"
+     ],
+     "info": {
+      "defaults": {
+       "height": 768,
+       "negative_prompt": "Negative prompt",
+       "quality": null,
+       "steps": 4,
+       "width": 768
+      },
+      "features": {
+       "supports_guidance": false,
+       "supports_negative_prompt": true,
+       "supports_quality": null,
+       "supports_steps": true
+      },
+      "limits": {
+       "dimension_multiple": null,
+       "max_height": 2048,
+       "max_pixels": null,
+       "max_ratio": null,
+       "max_side": null,
+       "max_steps": 10,
+       "max_width": 2048,
+       "min_height": 256,
+       "min_side": null,
+       "min_steps": 1,
+       "min_width": 256,
+       "quality_options": [],
+       "resolution_step": 128
+      }
+     },
+     "languages": null,
+     "loras": [
+      {
+       "display_name": "Astro GHX Schnell",
+       "name": "AstroGhxstyleFluxSchnellLora"
+      },
+      {
+       "display_name": "Test Token TST",
+       "name": "TestTokenFluxSchnellLora"
+      },
+      {
+       "display_name": "Hide the Pain Harold",
+       "name": "PainHaroldFluxSchnellLora"
+      },
+      {
+       "display_name": "Gideon Greylock",
+       "name": "GideonGreylockFluxLora"
+      },
+      {
+       "display_name": "Pepe FLUX Schnell",
+       "name": "PepeFluxSchnellLora"
+      },
+      {
+       "display_name": "GamerHash Schnell",
+       "name": "GamerHashFluxSchnellLora"
+      },
+      {
+       "display_name": "GamerCoin Schnell",
+       "name": "GamerCoinFluxSchnellLora"
+      }
+     ],
+     "name": "FLUX.1 Schnell 12B NF4",
+     "slug": "Flux1schnell",
+     "spec": null,
+     "status": "standard_model",
+     "tags": []
+    }
+   ],
+   "success": true
+  }
+ },
+ "get_balance": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account/balance"
+   }
+  ],
+  "result": {
+   "balance": 12.5,
+   "currency": "USD",
+   "success": true
+  }
+ },
+ "image_remove_background": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "model": "Ben2"
+    },
+    "path": "images/background-removals"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "image_remove_background_price": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "model": "Ben2"
+    },
+    "path": "images/background-removals/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "image_to_image": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "enhance_prompt": "0",
+     "model": "QwenImageEdit_Plus_NF4",
+     "prompt": "make it blue",
+     "seed": "-1",
+     "steps": "40"
+    },
+    "path": "images/edits"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "image_to_image_multi": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "images[]",
+      "filename": "image.png",
+      "size": 32
+     },
+     {
+      "content_type": "image/jpeg",
+      "field": "images[]",
+      "filename": "image.jpg",
+      "size": 23
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "loras[0][name]": "style",
+     "loras[0][weight]": "0.75",
+     "model": "Flux_2_Klein_4B_BF16",
+     "prompt": "combine",
+     "seed": "-1",
+     "steps": "4"
+    },
+    "path": "images/edits"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "image_to_image_price": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "model": "QwenImageEdit_Plus_NF4",
+     "prompt": "make it blue",
+     "seed": "-1",
+     "steps": "40"
+    },
+    "path": "images/edits/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "image_to_text": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "format": "text",
+     "language": "en",
+     "model": "LightOnOcr_3_4B_Q8",
+     "return_result_in_response": "1"
+    },
+    "path": "images/ocr"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "extracted text",
+   "result_url": null,
+   "success": true
+  }
+ },
+ "image_to_text_price": {
+  "requests": [
+   {
+    "json": {
+     "height": 600,
+     "model": "LightOnOcr_3_4B_Q8",
+     "width": 800
+    },
+    "method": "POST",
+    "path": "images/ocr/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "image_to_video": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "first_frame_image",
+      "filename": "image.png",
+      "size": 32
+     },
+     {
+      "content_type": "image/png",
+      "field": "last_frame_image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "fps": "24",
+     "frames": "120",
+     "height": "768",
+     "model": "Ltx2_3_22B_Dist_INT8",
+     "prompt": "the fox runs",
+     "seed": "-1",
+     "width": "768"
+    },
+    "path": "videos/animations"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "image_to_video_price": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "fps": 24,
+     "frames": 97,
+     "height": 768,
+     "model": "Ltx2_3_22B_Dist_INT8",
+     "width": 768
+    },
+    "method": "POST",
+    "path": "videos/animations/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "image_upscale": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "model": "RealESRGAN_x4"
+    },
+    "path": "images/upscales"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "image_upscale_price": {
+  "requests": [
+   {
+    "json": {
+     "height": 512,
+     "model": "RealESRGAN_x4",
+     "width": 512
+    },
+    "method": "POST",
+    "path": "images/upscales/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "list_api_keys": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "keys"
+   }
+  ],
+  "result": {
+   "keys": [
+    {
+     "active": true,
+     "id": 7,
+     "limit": null,
+     "name": "ci",
+     "preview": "abcd",
+     "role": "api"
+    }
+   ],
+   "meta": {
+    "current_page": 1,
+    "last_page": 1,
+    "per_page": 15,
+    "total": 1
+   },
+   "success": true
+  }
+ },
+ "list_payments": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "account/payments",
+    "query": {
+     "limit": "5",
+     "page": "1"
+    }
+   }
+  ],
+  "result": {
+   "meta": {
+    "current_page": 1,
+    "last_page": 1,
+    "per_page": 15,
+    "total": 1
+   },
+   "payments": [
+    {
+     "amount": 10.0,
+     "created_at": "2026-11-01T00:00:00Z",
+     "id": 1
+    }
+   ],
+   "success": true
+  }
+ },
+ "prompt_booster": {
+  "requests": [
+   {
+    "method": "POST",
+    "multipart": {
+     "model_slug": "Flux1schnell",
+     "negative_prompt": "blur",
+     "prompt": "a fox",
+     "type": "txt2img"
+    },
+    "path": "prompts/enhancements"
+   }
+  ],
+  "result": {
+   "negative_prompt": "blurry",
+   "prompt": "a detailed prompt",
+   "success": true
+  }
+ },
+ "prompt_booster_image": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "image/png",
+      "field": "image",
+      "filename": "image.png",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "model_slug": "QwenImageEdit_Plus_NF4",
+     "prompt": "make it blue",
+     "type": "img2img"
+    },
+    "path": "prompts/enhancements"
+   }
+  ],
+  "result": {
+   "negative_prompt": "blurry",
+   "prompt": "a detailed prompt",
+   "success": true
+  }
+ },
+ "prompt_booster_price": {
+  "requests": [
+   {
+    "method": "POST",
+    "multipart": {
+     "model_slug": "Flux1schnell",
+     "prompt": "a fox",
+     "type": "txt2img"
+    },
+    "path": "prompts/enhancements/price"
+   }
+  ],
+  "result": {
+   "price": 0.0042,
+   "success": true
+  }
+ },
+ "text_to_audio": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "format": "mp3",
+     "lang": "en-us",
+     "mode": "custom_voice",
+     "model": "Kokoro",
+     "sample_rate": 24000,
+     "speed": 1,
+     "text": "Hello there",
+     "voice": "af_alloy"
+    },
+    "method": "POST",
+    "path": "audio/speech"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "text_to_audio_clone": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "files": [
+     {
+      "content_type": "audio/mpeg",
+      "field": "ref_audio",
+      "filename": "audio.mp3",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "format": "mp3",
+     "lang": "English",
+     "mode": "voice_clone",
+     "model": "Qwen3_TTS_12Hz_1_7B_Base",
+     "ref_text": "reference words",
+     "sample_rate": "24000",
+     "speed": "1",
+     "text": "Hello there"
+    },
+    "path": "audio/speech"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "text_to_audio_lang": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "format": "mp3",
+     "lang": "fr-fr",
+     "mode": "custom_voice",
+     "model": "Kokoro",
+     "sample_rate": 24000,
+     "speed": 1.2,
+     "text": "Bonjour",
+     "voice": "ff_siwis"
+    },
+    "method": "POST",
+    "path": "audio/speech"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "text_to_audio_price": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "format": "mp3",
+     "lang": "en-us",
+     "mode": "custom_voice",
+     "model": "Kokoro",
+     "sample_rate": 24000,
+     "speed": 1,
+     "text": "Hello there",
+     "voice": "af_alloy"
+    },
+    "method": "POST",
+    "path": "audio/speech/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "text_to_embedding": {
+  "requests": [
+   {
+    "json": {
+     "input": [
+      "one",
+      "two"
+     ],
+     "model": "Bge_M3_FP16",
+     "return_result_in_response": true
+    },
+    "method": "POST",
+    "path": "embeddings"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "[[0.1, 0.2, 0.3]]",
+   "result_url": null,
+   "success": true
+  }
+ },
+ "text_to_embedding_price": {
+  "requests": [
+   {
+    "json": {
+     "input": "one",
+     "model": "Bge_M3_FP16"
+    },
+    "method": "POST",
+    "path": "embeddings/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "text_to_image": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "height": 768,
+     "model": "Flux1schnell",
+     "prompt": "a red fox",
+     "seed": -1,
+     "steps": 4,
+     "width": 768
+    },
+    "method": "POST",
+    "path": "images/generations"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "text_to_image_full": {
+  "requests": [
+   {
+    "json": {
+     "enhance_prompt": true,
+     "height": 640,
+     "loras": [
+      {
+       "name": "style",
+       "weight": 0.5
+      }
+     ],
+     "model": "Flux1schnell",
+     "negative_prompt": "blur",
+     "prompt": "a red fox",
+     "seed": 42,
+     "steps": 6,
+     "webhook_url": "https://hooks.example.com/deapi",
+     "width": 512
+    },
+    "method": "POST",
+    "path": "images/generations"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "text_to_image_price": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "height": 768,
+     "model": "Flux1schnell",
+     "prompt": "a red fox",
+     "seed": -1,
+     "steps": 4,
+     "width": 768
+    },
+    "method": "POST",
+    "path": "images/generations/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "text_to_music": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "caption": "calm piano",
+     "duration": 30,
+     "format": "mp3",
+     "guidance_scale": 1,
+     "inference_steps": 8,
+     "lyrics": "[Instrumental]",
+     "model": "AceStep_1_5_XL_Turbo_INT8",
+     "seed": -1
+    },
+    "method": "POST",
+    "path": "audio/music"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "text_to_music_price": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "duration": 30,
+     "format": "mp3",
+     "guidance_scale": 1,
+     "inference_steps": 8,
+     "model": "AceStep_1_5_XL_Turbo_INT8"
+    },
+    "method": "POST",
+    "path": "audio/music/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "text_to_video": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "fps": 24,
+     "frames": 120,
+     "height": 768,
+     "model": "Ltx2_3_22B_Dist_INT8",
+     "prompt": "waves",
+     "seed": -1,
+     "width": 768
+    },
+    "method": "POST",
+    "path": "videos/generations"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "text_to_video_price": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "fps": 24,
+     "frames": 120,
+     "height": 768,
+     "model": "Ltx2_3_22B_Dist_INT8",
+     "width": 768
+    },
+    "method": "POST",
+    "path": "videos/generations/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "update_api_key": {
+  "requests": [
+   {
+    "json": {
+     "active": false
+    },
+    "method": "PATCH",
+    "path": "keys/7"
+   }
+  ],
+  "result": {
+   "key": {
+    "active": false,
+    "id": 7,
+    "limit": null,
+    "name": "ci",
+    "preview": "abcd",
+    "role": "api"
+   },
+   "success": true
+  }
+ },
+ "video_description": {
+  "requests": [
+   {
+    "form": {
+     "model": "Marlin_2B",
+     "preset": "fast",
+     "return_result_in_response": "1",
+     "video_url": "https://example.com/v.mp4"
+    },
+    "method": "POST",
+    "path": "videos/descriptions"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "A short clip of a cat.",
+   "result_url": null,
+   "success": true
+  }
+ },
+ "video_description_file": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "video/mp4",
+      "field": "video_file",
+      "filename": "video.mp4",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "model": "Marlin_2B",
+     "return_result_in_response": "1"
+    },
+    "path": "videos/descriptions"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "A short clip of a cat.",
+   "result_url": null,
+   "success": true
+  }
+ },
+ "video_description_price": {
+  "requests": [
+   {
+    "form": {
+     "duration_seconds": "42",
+     "model": "Marlin_2B"
+    },
+    "method": "POST",
+    "path": "videos/descriptions/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "video_file_transcription": {
+  "requests": [
+   {
+    "files": [
+     {
+      "content_type": "video/mp4",
+      "field": "source_file",
+      "filename": "video.mp4",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "include_ts": "1",
+     "model": "WhisperLargeV3Ct2",
+     "return_result_in_response": "1"
+    },
+    "path": "audio/transcriptions"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "language": "en",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "hello world",
+   "result_url": null,
+   "segments": [
+    {
+     "end": 1.0,
+     "start": 0.0,
+     "text": "hello world"
+    }
+   ],
+   "success": true,
+   "ts_level": "segment"
+  }
+ },
+ "video_file_transcription_price": {
+  "requests": [
+   {
+    "json": {
+     "duration_seconds": 30,
+     "include_ts": false,
+     "model": "WhisperLargeV3Ct2"
+    },
+    "method": "POST",
+    "path": "audio/transcriptions/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "video_upscale": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "files": [
+     {
+      "content_type": "video/mp4",
+      "field": "video",
+      "filename": "video.mp4",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "model": "FlashVSR_Tiny",
+     "scale": "2"
+    },
+    "path": "videos/upscales"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "video_upscale_fixed": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "files": [
+     {
+      "content_type": "video/mp4",
+      "field": "video",
+      "filename": "video.mp4",
+      "size": 32
+     }
+    ],
+    "method": "POST",
+    "multipart": {
+     "model": "RealESRGAN_Vid_x2"
+    },
+    "path": "videos/upscales"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": null,
+   "result_url": "https://cdn.example.com/results/job-1.bin",
+   "success": true
+  }
+ },
+ "video_upscale_price": {
+  "requests": [
+   {
+    "method": "GET",
+    "path": "models",
+    "query": {
+     "limit": "50",
+     "page": "1"
+    }
+   },
+   {
+    "json": {
+     "duration": 5,
+     "height": 360,
+     "model": "FlashVSR_Tiny",
+     "scale": 2,
+     "width": 640
+    },
+    "method": "POST",
+    "path": "videos/upscales/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "video_url_transcription": {
+  "requests": [
+   {
+    "json": {
+     "include_metadata": true,
+     "include_ts": false,
+     "model": "WhisperLargeV3Ct2",
+     "return_result_in_response": true,
+     "source_url": "https://example.com/v.mp4"
+    },
+    "method": "POST",
+    "path": "audio/transcriptions"
+   },
+   {
+    "method": "GET",
+    "path": "jobs/job-1"
+   }
+  ],
+  "result": {
+   "job_id": "job-1",
+   "language": "en",
+   "metadata": {
+    "attempts": 1,
+    "elapsed_time": "<elapsed>"
+   },
+   "price": {
+    "amount": 0.0123,
+    "is_estimated": false
+   },
+   "result": "hello world",
+   "result_url": null,
+   "segments": [
+    {
+     "end": 1.0,
+     "start": 0.0,
+     "text": "hello world"
+    }
+   ],
+   "success": true,
+   "ts_level": "segment"
+  }
+ },
+ "video_url_transcription_price": {
+  "requests": [
+   {
+    "json": {
+     "duration_seconds": 60,
+     "include_ts": false,
+     "model": "WhisperLargeV3Ct2",
+     "platform": "youtube"
+    },
+    "method": "POST",
+    "path": "audio/transcriptions/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "is_estimated": false,
+    "price": 0.0123
+   },
+   "success": true
+  }
+ },
+ "web_contents": {
+  "requests": [
+   {
+    "json": {
+     "text": true,
+     "urls": [
+      "https://example.com/a",
+      "https://example.com/b"
+     ]
+    },
+    "method": "POST",
+    "path": "web/contents"
+   }
+  ],
+  "result": {
+   "cost": 0.005,
+   "not_read": [
+    {
+     "reason": "fetch_failed",
+     "status": "failed",
+     "url": "https://example.com/b"
+    }
+   ],
+   "request_id": "web-1",
+   "results": [
+    {
+     "status": "ok",
+     "text": "Page A",
+     "title": "A",
+     "url": "https://example.com/a"
+    },
+    {
+     "reason": "fetch_failed",
+     "status": "failed",
+     "url": "https://example.com/b"
+    }
+   ],
+   "success": true
+  }
+ },
+ "web_contents_price": {
+  "requests": [
+   {
+    "json": {
+     "excerpts": {
+      "query": "pricing"
+     },
+     "urls": [
+      "https://example.com/a"
+     ]
+    },
+    "method": "POST",
+    "path": "web/contents/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "price": 0.0042
+   },
+   "success": true
+  }
+ },
+ "web_search": {
+  "requests": [
+   {
+    "json": {
+     "include": {
+      "excerpts": true
+     },
+     "limit": 3,
+     "query": "deapi"
+    },
+    "method": "POST",
+    "path": "web/search"
+   }
+  ],
+  "result": {
+   "cost": 0.005,
+   "not_read": [
+    {
+     "reason": "fetch_failed",
+     "status": "failed",
+     "url": "https://example.com/b"
+    }
+   ],
+   "request_id": "web-1",
+   "results": [
+    {
+     "status": "ok",
+     "text": "Page A",
+     "title": "A",
+     "url": "https://example.com/a"
+    },
+    {
+     "reason": "fetch_failed",
+     "status": "failed",
+     "url": "https://example.com/b"
+    }
+   ],
+   "success": true
+  }
+ },
+ "web_search_price": {
+  "requests": [
+   {
+    "json": {
+     "include": {
+      "freshness_hours": 24,
+      "summary": true,
+      "text": {
+       "max_length": 500
+      }
+     },
+     "mode": "quick",
+     "query": "deapi"
+    },
+    "method": "POST",
+    "path": "web/search/price"
+   }
+  ],
+  "result": {
+   "price": {
+    "price": 0.0042
+   },
+   "success": true
+  }
+ }
+}

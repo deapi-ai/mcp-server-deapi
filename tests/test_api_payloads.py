@@ -11,16 +11,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from deapi_mcp.schemas import JobStatus, JobStatusData, JobStatusResponse
+from tests.golden_harness import FakeDeapi, fake_deapi
 
 
 def make_client():
     client = AsyncMock()
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
-    job = MagicMock()
-    job.data.request_id = "job-1"
-    client.submit_job = AsyncMock(return_value=job)
-    client.calculate_price = AsyncMock(return_value={"data": {"price": 0.01}})
+    client.submit = AsyncMock(return_value="job-1")
+    client.quote = AsyncMock(return_value={"price": 0.01})
     return client
 
 
@@ -39,11 +38,12 @@ def make_poll(success=True, result="text", result_url=None):
     return r
 
 
-def patched_audio(client, poll=None):
+def patched_audio(api, poll=None):
+    """Run an audio tool against the fake deAPI `api`, its polling stubbed."""
     polling = MagicMock()
     polling.poll_until_complete = AsyncMock(return_value=poll or make_poll())
     return (
-        patch("deapi_mcp.tools.audio.get_client", return_value=client),
+        fake_deapi(api.token, fake=api),
         patch("deapi_mcp.tools.audio.PollingManager", return_value=polling),
     )
 
@@ -58,8 +58,8 @@ class TestTtsMode:
     @pytest.mark.asyncio
     async def test_mode_derived_from_model_card(self):
         """VoiceClone models 422 without mode; the card says which mode to send."""
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -72,13 +72,13 @@ class TestTtsMode:
 
             await text_to_audio(text="hi", model="Qwen3_TTS_12Hz_1_7B_Base", voice="x")
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = api.fields("audio/speech")
         assert sent["mode"] == "voice_clone"
 
     @pytest.mark.asyncio
     async def test_explicit_mode_wins_over_card(self):
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -91,13 +91,13 @@ class TestTtsMode:
 
             await text_to_audio(text="hi", model="m", voice="x", mode="voice_design")
 
-        assert client.submit_job.call_args.kwargs["json_data"]["mode"] == "voice_design"
+        assert api.fields("audio/speech")["mode"] == "voice_design"
 
     @pytest.mark.asyncio
     async def test_zero_string_feature_is_not_treated_as_enabled(self):
         """Feature flags arrive as strings; "0" is truthy in Python."""
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -110,13 +110,13 @@ class TestTtsMode:
 
             await text_to_audio(text="hi", model="Kokoro", voice="af_sky")
 
-        assert client.submit_job.call_args.kwargs["json_data"]["mode"] == "custom_voice"
+        assert api.fields("audio/speech")["mode"] == "custom_voice"
 
     @pytest.mark.asyncio
     async def test_ref_audio_switches_to_multipart(self):
         """ref_audio is a file upload, so JSON cannot carry the request."""
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -135,10 +135,9 @@ class TestTtsMode:
                 text="hi", model="m", voice="x", ref_audio="data:audio/mp3;base64,AA", ref_text="hi"
             )
 
-        kwargs = client.submit_job.call_args.kwargs
-        assert "files" in kwargs, "ref_audio requires multipart"
-        assert kwargs["data"]["mode"] == "voice_clone"
-        assert kwargs["data"]["ref_text"] == "hi"
+        assert api.files("audio/speech"), "ref_audio requires multipart"
+        assert api.fields("audio/speech")["mode"] == "voice_clone"
+        assert api.fields("audio/speech")["ref_text"] == "hi"
 
 
 # =============================================================================
@@ -231,8 +230,8 @@ class TestTranscriptionParameters:
 
     @pytest.mark.asyncio
     async def test_ts_level_and_diarize_are_sent(self):
-        client = make_client()
-        a, b = patched_audio(client)
+        api = FakeDeapi("tok-audio")
+        a, b = patched_audio(api)
         with (
             a,
             b,
@@ -251,7 +250,7 @@ class TestTranscriptionParameters:
                 lang="pl",
             )
 
-        sent = client.submit_job.call_args.kwargs["data"]
+        sent = api.fields("audio/transcriptions")
         assert sent["ts_level"] == "word"
         assert sent["diarize"] == "1"
         assert sent["lang"] == "pl"
@@ -259,18 +258,16 @@ class TestTranscriptionParameters:
         assert "include_metadata" not in sent
 
     @pytest.mark.asyncio
-    async def test_platform_priced_with_duration(self):
+    async def test_platform_priced_with_duration(self, fake_api):
         """platform carries up to a ~9x multiplier and is valid with duration only."""
-        client = make_client()
-        with patch("deapi_mcp.tools.audio.get_client", return_value=client):
-            from deapi_mcp.tools.audio import video_url_transcription_price
+        from deapi_mcp.tools.audio import video_url_transcription_price
 
-            result = await video_url_transcription_price(
-                include_ts=True, duration_seconds=240, platform="tiktok"
-            )
+        result = await video_url_transcription_price(
+            include_ts=True, duration_seconds=240, platform="tiktok"
+        )
 
         assert result["success"] is True
-        assert client.calculate_price.call_args.kwargs["data"]["platform"] == "tiktok"
+        assert fake_api.fields("audio/transcriptions/price")["platform"] == "tiktok"
 
     @pytest.mark.asyncio
     async def test_platform_rejected_alongside_url(self):
@@ -285,7 +282,7 @@ class TestTranscriptionParameters:
 
         assert result["success"] is False
         assert "platform" in result["error"]
-        client.calculate_price.assert_not_awaited()
+        client.quote.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_url_and_duration_are_mutually_exclusive(self):
@@ -298,7 +295,7 @@ class TestTranscriptionParameters:
             )
 
         assert result["success"] is False
-        client.calculate_price.assert_not_awaited()
+        client.quote.assert_not_awaited()
 
 
 # =============================================================================
@@ -306,46 +303,32 @@ class TestTranscriptionParameters:
 # =============================================================================
 
 
+PNG_URI = "data:image/png;base64,iVBORw0KGgo="
+MP3_URI = "data:audio/mpeg;base64,SUQzAAAA"
+
+
 class TestImagePayloadCleanup:
 
     @pytest.mark.asyncio
-    async def test_text_to_image_sends_guidance_not_guidance_scale(self):
+    async def test_text_to_image_sends_guidance_not_guidance_scale(self, fake_api):
         """The API reads `guidance`; `guidance_scale` was silently discarded."""
-        client = make_client()
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-        ):
-            from deapi_mcp.tools.image import text_to_image
+        from deapi_mcp.tools.image import text_to_image
 
-            await text_to_image(prompt="a cat", model="m", guidance_scale=3.5)
+        await text_to_image(prompt="a cat", model="m", guidance_scale=3.5)
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = fake_api.fields("images/generations")
         assert sent["guidance"] == 3.5
         assert "guidance_scale" not in sent, "guidance_scale is not a field the API knows"
 
     @pytest.mark.asyncio
-    async def test_text_to_image_sends_quality_and_enhance_prompt(self):
-        client = make_client()
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-        ):
-            from deapi_mcp.tools.image import text_to_image
+    async def test_text_to_image_sends_quality_and_enhance_prompt(self, fake_api):
+        from deapi_mcp.tools.image import text_to_image
 
-            await text_to_image(
-                prompt="a cat", model="gpt-image-1.5", quality="high", enhance_prompt=True
-            )
+        await text_to_image(
+            prompt="a cat", model="gpt-image-1.5", quality="high", enhance_prompt=True
+        )
 
-        sent = client.submit_job.call_args.kwargs["json_data"]
+        sent = fake_api.fields("images/generations")
         assert sent["quality"] == "high"
         assert sent["enhance_prompt"] is True
 
@@ -357,48 +340,23 @@ class TestImagePayloadCleanup:
         /images/edits is multipart, and the API's form validation accepts only "1"/"0"
         for a boolean field — "true"/"True"/"on" all fail it.
         """
-        client = make_client()
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-            patch(
-                "deapi_mcp.tools.image.prepare_image_upload_async",
-                new=AsyncMock(return_value=("image", ("i.png", b"x", "image/png"))),
-            ),
-        ):
-            from deapi_mcp.tools.image import image_to_image
+        from deapi_mcp.tools.image import image_to_image
 
+        with fake_deapi("tok-payloads") as api:
             await image_to_image(
-                prompt="p", model="Flux_2_Klein_4B_BF16", image="data:x", enhance_prompt=flag
+                prompt="p", model="Flux_2_Klein_4B_BF16", image=PNG_URI, enhance_prompt=flag
             )
 
-        assert client.submit_job.call_args.kwargs["data"]["enhance_prompt"] == expected
+        assert api.fields("images/edits")["enhance_prompt"] == expected
 
     @pytest.mark.asyncio
-    async def test_image_to_image_no_longer_sends_strength(self):
+    async def test_image_to_image_no_longer_sends_strength(self, fake_api):
         """The API does not know `strength`; it was accepted and dropped."""
-        client = make_client()
-        polling = MagicMock()
-        polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
-        with (
-            patch("deapi_mcp.tools.image.get_client", return_value=client),
-            patch("deapi_mcp.tools.image.PollingManager", return_value=polling),
-            patch("deapi_mcp.tools._price_helpers.get_model_defaults", return_value={}),
-            patch("deapi_mcp.tools.image.ensure_model_cache", new=AsyncMock()),
-            patch(
-                "deapi_mcp.tools.image.prepare_image_upload_async",
-                AsyncMock(return_value=("image", ("a.png", b"x", "image/png"))),
-            ),
-        ):
-            from deapi_mcp.tools.image import image_to_image
+        from deapi_mcp.tools.image import image_to_image
 
-            await image_to_image(prompt="p", model="m", image="data:image/png;base64,AA")
+        await image_to_image(prompt="p", model="m", image=PNG_URI)
 
-        assert "strength" not in client.submit_job.call_args.kwargs["data"]
+        assert "strength" not in fake_api.fields("images/edits")
 
     @pytest.mark.asyncio
     async def test_image_and_images_are_mutually_exclusive(self):
@@ -409,7 +367,7 @@ class TestImagePayloadCleanup:
             result = await image_to_image(prompt="p", model="m", image="a", images=["b", "c"])
 
         assert result["success"] is False
-        client.submit_job.assert_not_awaited()
+        client.submit.assert_not_awaited()
 
 
 # =============================================================================
@@ -515,9 +473,9 @@ class TestTtsLanguagesAndVoices:
         )
         assert "langs" not in _format_model_info(card)
 
-    def test_tts_defaults_come_from_card(self):
+    async def test_tts_defaults_come_from_card(self):
         """Hardcoded 'en-us'/'flac' 422'd on every model; the card knows the right values."""
-        from deapi_mcp.tools import audio
+        from deapi_mcp.tools.audio import text_to_audio
 
         card = make_tts_card(
             "Qwen3_TTS_12Hz_1_7B_CustomVoice",
@@ -528,6 +486,7 @@ class TestTtsLanguagesAndVoices:
                     "voices": [{"name": "Vivian", "slug": "Vivian"}],
                 }
             ],
+            features={"supports_custom_voice": True},
             defaults={
                 "lang": "English",
                 "voice": "Vivian",
@@ -536,12 +495,11 @@ class TestTtsLanguagesAndVoices:
                 "sample_rate": 24000,
             },
         )
-        with (
-            patch("deapi_mcp.tools.audio.get_cached_model", return_value=card),
-            patch("deapi_mcp.tools.audio.get_model_defaults", return_value=card.info["defaults"]),
-        ):
-            d = audio._tts_defaults("Qwen3_TTS_12Hz_1_7B_CustomVoice")
-        assert d == {
+        with card_api("audio", card) as api:
+            await text_to_audio(text="hi", model=card.slug)
+
+        sent = api.fields("audio/speech")
+        assert {k: sent[k] for k in ("voice", "lang", "format", "speed", "sample_rate")} == {
             "voice": "Vivian",
             "lang": "English",
             "format": "mp3",
@@ -549,46 +507,13 @@ class TestTtsLanguagesAndVoices:
             "sample_rate": 24000,
         }
 
-    def test_tts_defaults_fall_back_to_first_language_and_voice(self):
-        from deapi_mcp.tools import audio
-
-        card = make_tts_card(
-            "X", [{"name": "Polish", "slug": "pl", "voices": [{"name": "Ala", "slug": "pf_ala"}]}]
-        )
-        with (
-            patch("deapi_mcp.tools.audio.get_cached_model", return_value=card),
-            patch("deapi_mcp.tools.audio.get_model_defaults", return_value={}),
-        ):
-            d = audio._tts_defaults("X")
-        assert d["lang"] == "pl"
-        assert d["voice"] == "pf_ala"
-
-    @pytest.mark.asyncio
-    async def test_text_to_audio_price_uses_card_defaults_when_unset(self):
+    async def test_text_to_audio_price_uses_card_defaults_when_unset(self, fake_api):
         """Kokoro emits mp3 only; the old hardcoded 'flac' default was a guaranteed 422."""
         from deapi_mcp.tools import audio
 
-        client = make_client()
-        card = make_tts_card(
-            "Kokoro",
-            [
-                {
-                    "name": "English (US)",
-                    "slug": "en-us",
-                    "voices": [{"name": "Alloy", "slug": "af_alloy"}],
-                }
-            ],
-            defaults={"lang": "en-us", "voice": "af_alloy", "format": "mp3"},
-        )
-        with (
-            patch("deapi_mcp.tools.audio.get_client", return_value=client),
-            patch("deapi_mcp.tools.audio.get_cached_model", return_value=card),
-            patch("deapi_mcp.tools.audio.get_model_defaults", return_value=card.info["defaults"]),
-            patch("deapi_mcp.tools.audio.get_model_features", return_value={}),
-        ):
-            await audio.text_to_audio_price(text="hi", model="Kokoro")
+        await audio.text_to_audio_price(text="hi", model="Kokoro")
 
-        sent = client.calculate_price.call_args.kwargs["json_data"]
+        sent = fake_api.fields("audio/speech/price")
         assert sent["format"] == "mp3"
         assert sent["lang"] == "en-us"
         assert sent["voice"] == "af_alloy"
@@ -927,18 +852,33 @@ LTX25 = _card(
 @contextmanager
 def patched_with_card(module, card):
     """Run a tool against one cached card; yields the mock client to read the payload."""
-    from deapi_mcp.middleware import _cache
+    from deapi_mcp.middleware import remember_models
 
-    _cache.models_by_slug[card.slug] = card
+    remember_models([card])
     client = make_client()
     polling = MagicMock()
     polling.poll_until_complete = AsyncMock(return_value=make_poll(result_url="u"))
     with (
         patch(f"deapi_mcp.tools.{module}.get_client", return_value=client),
         patch(f"deapi_mcp.tools.{module}.PollingManager", return_value=polling),
-        patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock()),
+        patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock(), create=True),
     ):
         yield client
+
+
+@contextmanager
+def card_api(module, *cards):
+    """A fake deAPI whose catalogue holds `cards` (also this call's cards); yields it."""
+    from deapi_mcp.middleware import remember_models
+    from tests.golden_harness import fake_deapi
+
+    remember_models(cards)
+    raw = [c.model_dump(exclude_none=True) for c in cards]
+    with (
+        fake_deapi("tok-payloads", catalogue=raw) as api,
+        patch(f"deapi_mcp.tools.{module}.ensure_model_cache", new=AsyncMock(), create=True),
+    ):
+        yield api
 
 
 class TestDefaultsComeFromTheCard:
@@ -949,17 +889,17 @@ class TestDefaultsComeFromTheCard:
     """
 
     def teardown_method(self):
-        from deapi_mcp.middleware import _cache
+        from deapi_mcp.middleware import forget_models
 
-        _cache.models_by_slug.clear()
+        forget_models()
 
     @pytest.mark.asyncio
     async def test_text_to_image_flux_schnell(self):
-        with patched_with_card("image", FLUX_SCHNELL) as client:
+        with card_api("image", FLUX_SCHNELL) as api:
             from deapi_mcp.tools.image import text_to_image
 
             await text_to_image(prompt="a cat", model="Flux1schnell")
-            sent = client.submit_job.call_args.kwargs["json_data"]
+            sent = api.fields("images/generations")
 
         assert sent["steps"] == 4
         assert sent["width"] == 768 and sent["height"] == 768
@@ -967,41 +907,33 @@ class TestDefaultsComeFromTheCard:
 
     @pytest.mark.asyncio
     async def test_text_to_video_ltxv(self):
-        with patched_with_card("video", LTXV) as client:
+        with card_api("video", LTXV) as api:
             from deapi_mcp.tools.video import text_to_video
 
             await text_to_video(prompt="a cat", model=LTXV.slug)
-            sent = client.submit_job.call_args.kwargs["data"]
+            sent = api.fields("videos/generations")
 
-        assert (sent["fps"], sent["frames"], sent["steps"]) == ("30", "120", "1")
-        assert (sent["width"], sent["height"]) == ("512", "512")
+        assert (sent["fps"], sent["frames"], sent["steps"]) == (30, 120, 1)
+        assert (sent["width"], sent["height"]) == (512, 512)
 
     @pytest.mark.asyncio
     async def test_image_to_video_ltx25(self):
-        with patched_with_card("video", LTX25) as client:
-            with patch(
-                "deapi_mcp.tools.video.prepare_image_upload_async",
-                new=AsyncMock(return_value=("first_frame_image", ("f.png", b"x", "image/png"))),
-            ):
-                from deapi_mcp.tools.video import image_to_video
+        with card_api("video", LTX25) as api:
+            from deapi_mcp.tools.video import image_to_video
 
-                await image_to_video(first_frame_image="data:x", prompt="p", model=LTX25.slug)
-            sent = client.submit_job.call_args.kwargs["data"]
+            await image_to_video(first_frame_image=PNG_URI, prompt="p", model=LTX25.slug)
+            sent = api.fields("videos/animations")
 
         assert (sent["fps"], sent["frames"]) == ("24", "120")
         assert "steps" not in sent, "Ltx2.5 neither defaults nor supports steps"
 
     @pytest.mark.asyncio
     async def test_audio_to_video_no_longer_requires_dimensions(self):
-        with patched_with_card("video", LTX25) as client:
-            with patch(
-                "deapi_mcp.tools.video.prepare_audio_upload_async",
-                new=AsyncMock(return_value=("audio", ("a.mp3", b"x", "audio/mpeg"))),
-            ):
-                from deapi_mcp.tools.video import audio_to_video
+        with card_api("video", LTX25) as api:
+            from deapi_mcp.tools.video import audio_to_video
 
-                await audio_to_video(prompt="p", model=LTX25.slug, audio="data:x")
-            sent = client.submit_job.call_args.kwargs["data"]
+            await audio_to_video(prompt="p", model=LTX25.slug, audio=MP3_URI)
+            sent = api.fields("videos/audio-syncs")
 
         assert (sent["width"], sent["height"], sent["fps"], sent["frames"]) == (
             "768",
@@ -1012,11 +944,11 @@ class TestDefaultsComeFromTheCard:
 
     @pytest.mark.asyncio
     async def test_explicit_value_still_wins(self):
-        with patched_with_card("video", LTXV) as client:
+        with card_api("video", LTXV) as api:
             from deapi_mcp.tools.video import text_to_video
 
             await text_to_video(prompt="a cat", model=LTXV.slug, frames=60)
-            sent = client.submit_job.call_args.kwargs["data"]
+            sent = api.fields("videos/generations")
 
-        assert sent["frames"] == "60"
-        assert sent["fps"] == "30"
+        assert sent["frames"] == 60
+        assert sent["fps"] == 30

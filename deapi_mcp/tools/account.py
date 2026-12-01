@@ -1,7 +1,8 @@
 """Account and API key tools: read the account, its usage and payments, and manage keys.
 
 Every endpoint here except the current key's own details and usage needs an ADMIN key; an
-API-role key gets 403, which the tools turn into a message with the dashboard link.
+API-role key gets 403 `insufficient_permissions`, which the tools turn into a message with the
+dashboard link. A 403 for a key's IP allowlist or a suspended account says so instead.
 
 Creating, changing and deleting keys is behind ``DEAPI_KEY_MANAGEMENT_TOOLS`` (off by
 default). Off, the three tools still exist but change nothing: they answer with the
@@ -13,12 +14,20 @@ where that is acceptable.
 
 from typing import Annotated, Any, Awaitable, Callable, Literal, Optional
 
+from deapi_sdk import (
+    InsufficientPermissionsError,
+    IpNotAllowedError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from pydantic import Field
 
 from ..config import settings
-from ..deapi_client import DeapiAPIError, get_client
+from ..deapi_client import KEYS_DASHBOARD_URL, DeapiAPIError, get_client
 
-KEYS_DASHBOARD_URL = "https://app.deapi.ai/settings/api-keys"
+# These tools return the API's account and key fields exactly as sent, so they read them
+# through client.request(), not the SDK's typed models (which normalise some values).
+
 USAGE_DASHBOARD_URL = "https://app.deapi.ai"
 
 DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$"
@@ -30,7 +39,7 @@ DateField = Annotated[
     ),
 ]
 PageField = Annotated[Optional[int], Field(ge=1, description="Page number, from 1")]
-LimitField = Annotated[Optional[int], Field(ge=1, le=100, description="Items per page (max 100)")]
+LimitField = Annotated[Optional[int], Field(ge=1, description="Items per page")]
 KeyIdField = Annotated[int, Field(ge=1, description="The key's numeric id (see list_api_keys)")]
 
 MANAGEMENT_OFF = (
@@ -40,7 +49,9 @@ MANAGEMENT_OFF = (
 
 
 def _error(exc: DeapiAPIError) -> dict[str, Any]:
-    if exc.status_code == 403:
+    """The answer for a refused call. A 403 is told apart by its code: the key's role, its
+    IP allowlist, or (no code) a suspended account, which no other key fixes."""
+    if isinstance(exc.cause, InsufficientPermissionsError):
         return {
             "success": False,
             "error": (
@@ -50,7 +61,11 @@ def _error(exc: DeapiAPIError) -> dict[str, Any]:
             ),
             "action_url": KEYS_DASHBOARD_URL,
         }
-    if exc.status_code == 404:
+    if isinstance(exc.cause, IpNotAllowedError):
+        return {"success": False, "error": str(exc), "action_url": KEYS_DASHBOARD_URL}
+    if isinstance(exc.cause, PermissionDeniedError):
+        return {"success": False, "error": str(exc)}
+    if isinstance(exc.cause, NotFoundError):
         return {"success": False, "error": "Not found: no such key on this account."}
     return {"success": False, "error": f"API error: {exc}"}
 
@@ -70,7 +85,7 @@ def _page_params(page: Optional[int], limit: Optional[int]) -> Optional[dict[str
 async def _get(endpoint: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     client = get_client()
     async with client:
-        return await client._request("GET", endpoint, params=params)
+        return await client.request("GET", endpoint, params=params)
 
 
 def _data(response: dict[str, Any]) -> Any:
@@ -197,7 +212,7 @@ ExpiresField = Annotated[
 ]
 SpendLimitField = Annotated[
     Optional[float],
-    Field(ge=0, le=999999.999999, description="Spend cap in USD for each reset window. Optional"),
+    Field(ge=0, description="Spend cap in USD for each reset window. Optional"),
 ]
 ResetField = Annotated[
     Optional[Literal["none", "daily", "weekly", "monthly"]],
@@ -205,12 +220,12 @@ ResetField = Annotated[
 ]
 IpField = Annotated[
     Optional[list[str]],
-    Field(max_length=20, description="IP addresses or CIDR ranges allowed to use the key"),
+    Field(description="IP addresses or CIDR ranges allowed to use the key"),
 ]
 
 
 async def create_api_key(
-    name: Annotated[str, Field(min_length=1, max_length=255, description="A name for the key")],
+    name: Annotated[str, Field(min_length=1, description="A name for the key")],
     expires_at: ExpiresField = None,
     spend_limit: SpendLimitField = None,
     reset_interval: ResetField = None,
@@ -225,7 +240,7 @@ async def create_api_key(
     try:
         client = get_client()
         async with client:
-            response = await client._request(
+            response = await client.request(
                 "POST",
                 "keys",
                 json_data={
@@ -267,7 +282,7 @@ async def update_api_key(
     try:
         client = get_client()
         async with client:
-            response = await client._request("PATCH", f"keys/{key_id}", json_data=body)
+            response = await client.request("PATCH", f"keys/{key_id}", json_data=body)
         return {"success": True, "key": _data(response)}
     except DeapiAPIError as e:
         return _error(e)
@@ -284,7 +299,7 @@ async def delete_api_key(key_id: KeyIdField) -> dict[str, Any]:
     try:
         client = get_client()
         async with client:
-            await client._request("DELETE", f"keys/{key_id}")
+            await client.request("DELETE", f"keys/{key_id}")
         return {"success": True, "deleted": key_id}
     except DeapiAPIError as e:
         return _error(e)

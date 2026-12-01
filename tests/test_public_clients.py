@@ -653,16 +653,16 @@ async def test_a_401_from_deapi_marks_the_key_and_explains(api, monkeypatch):
     from deapi_mcp.deapi_client import DeapiAPIError, DeapiClient
 
     async def refused(self, *args, **kwargs):
-        from deapi_sdk._exceptions import AuthenticationError
+        from deapi_sdk import AuthenticationError
 
         raise AuthenticationError(
             "Unauthenticated.", status_code=401, body={"message": "Unauthenticated."}
         )
 
-    monkeypatch.setattr("deapi_sdk._client.AsyncHTTPClient.request", refused)
+    monkeypatch.setattr("deapi_sdk.AsyncDeapiClient.request", refused)
     async with DeapiClient(BAD) as client:
         with pytest.raises(DeapiAPIError) as info:
-            await client.get_balance()
+            await client.request("GET", "account/balance")
     assert info.value.status_code == 401
     assert "app.deapi.ai/settings/api-keys" in str(info.value)
     assert key_verifier.is_key_known_invalid(BAD)

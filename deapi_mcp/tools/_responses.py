@@ -7,6 +7,7 @@ Building the response in one place keeps every tool returning the same shape.
 """
 
 import json
+import math
 from typing import Any, Dict
 
 from ..observability import note_input_error
@@ -89,16 +90,15 @@ def build_job_response(result: ToolResult, job_id: str) -> Dict[str, Any]:
     return response
 
 
-def build_price_response(price_response: Dict[str, Any]) -> Dict[str, Any]:
-    """Wrap a /price answer, flagging a quote that is not a real price.
+def build_price_response(price: Dict[str, Any]) -> Dict[str, Any]:
+    """Wrap a quote (the API's price fields), flagging one that is not a real price.
 
     For a partner model whose cost is settled after the job runs (seedance, the
     gpt-image and nano-banana test models), the API may answer `price: 0` with
     `estimate_basis: "unavailable"`. Passed through bare, that reads as free.
     """
-    data = price_response.get("data", {}) or {}
-    response: Dict[str, Any] = {"success": True, "price": data}
-    if isinstance(data, dict) and data.get("estimate_basis") == "unavailable":
+    response: Dict[str, Any] = {"success": True, "price": price}
+    if isinstance(price, dict) and price.get("estimate_basis") == "unavailable":
         response["warning"] = (
             "No price estimate is available for this request: the 0 above is not the cost. "
             "The job is charged after it runs; check the job's price when it finishes."
@@ -112,21 +112,36 @@ def build_in_progress_response(result: ToolResult, job_id: str) -> Dict[str, Any
     Not an error: the job was accepted and paid for and is still working. The
     caller only needs to know how to pick the wait up again, so it is told in
     so many words, with the exact call to make.
+
+    The wait may also end early because the API rate-limited the status check
+    (``result.rate_limited``). The job is no less submitted and paid for, so the
+    answer is the same, with how long to wait before checking again.
     """
     from ..config import settings
 
     wait = max(1, round(settings.tool_max_wait))
+    resume = (
+        f"Call check_job_status(job_id='{job_id}', wait_seconds={wait}) to wait for it; "
+        "repeat until done is true. Do not submit the job again: it is already paid for."
+    )
     response: Dict[str, Any] = {
         "success": True,
         "done": False,
         "status": result.status.value if result.status else "processing",
         "job_id": job_id,
-        "message": (
-            f"The job is still running. Call check_job_status(job_id='{job_id}', "
-            f"wait_seconds={wait}) to wait for it; repeat until done is true. "
-            "Do not submit the job again: it is already paid for."
-        ),
+        "message": f"The job is still running. {resume}",
     }
+    if result.rate_limited:
+        after = result.retry_after or 0
+        when = f"in {math.ceil(after)} s" if after > 0 else "shortly"
+        response["rate_limited"] = True
+        if after > 0:
+            response["retry_after"] = math.ceil(after)
+        response["message"] = (
+            "The job was submitted, but deAPI rate-limited the status check, so this call "
+            f"stopped waiting. Rate limited: try again {when}. Then {resume[0].lower()}"
+            f"{resume[1:]}"
+        )
     if result.progress is not None:
         response["progress"] = result.progress
     return response

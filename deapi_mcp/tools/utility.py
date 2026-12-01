@@ -5,10 +5,16 @@ from typing import Annotated, Any, Optional
 from pydantic import Field
 
 from ..config import settings
-from ..deapi_client import DeapiAPIError, get_client
-from ..observability import note_job_failure
+from ..deapi_client import JOB_ID_ERROR, JOB_ID_PATTERN, DeapiAPIError, get_client
+from ..observability import forget_api_error, note_job_failure
 from ..polling_manager import PollingManager
-from ._responses import build_job_response, decode_transcript
+from ..schemas import ToolResult
+from ._responses import (
+    build_in_progress_response,
+    build_job_response,
+    decode_transcript,
+    input_error_response,
+)
 
 
 async def get_balance() -> dict[str, Any]:
@@ -22,13 +28,14 @@ async def get_balance() -> dict[str, Any]:
     try:
         client = get_client()
         async with client:
-            balance_response = await client.get_balance()
-            balance_data = balance_response.data
-
+            async with client.call(write=False):
+                balance = await client.sdk.balance()
+            # The API may name the currency; the SDK keeps it as an extra field.
+            currency = (balance.model_extra or {}).get("currency")
             return {
                 "success": True,
-                "balance": balance_data.balance,
-                "currency": balance_data.currency or "USD",
+                "balance": balance.balance,
+                "currency": currency or "USD",
             }
 
     except DeapiAPIError as e:
@@ -80,11 +87,11 @@ async def get_available_models() -> dict[str, Any]:
     General rule: rather than assuming a value, omit the parameter and let the
     model's info.defaults apply, or read the bound from info.limits.
 
-    Example workflow for txt2video with LTX-Video model:
+    Example workflow for txt2video:
     1. Check inference_types includes "txt2video"
-    2. Check limits.max_steps = "1" → must use steps=1
-    3. Check limits.min_fps = "30", max_fps = "30" → must use fps=30
-    4. Use defaults for other parameters (width=512, height=512, frames=120)
+    2. Where limits.min_steps equals limits.max_steps, that is the only valid steps
+    3. Likewise for fps: equal min_fps and max_fps fix the frame rate
+    4. Leave other parameters unset so info.defaults apply (width, height, frames)
 
     Returns:
         dict: Contains 'success', 'models' (list of model objects with name, slug,
@@ -141,6 +148,8 @@ async def check_job_status(
               success=False with 'error_reason', 'error_code', 'retryable' and
               'refunded'.
     """
+    if not JOB_ID_PATTERN.fullmatch(job_id or ""):
+        return {"job_id": job_id, **input_error_response(JOB_ID_ERROR)}
     if wait_seconds:
         return await _wait_for_job(job_id, wait_seconds)
 
@@ -199,6 +208,21 @@ async def check_job_status(
             # The API's own message names an internal model class; say what
             # the caller can act on instead.
             return {"success": False, "job_id": job_id, "error": f"Job {job_id} not found"}
+        if e.status_code == 429:
+            # The job exists and is paid for; only this check was refused. An error
+            # here could make an agent submit the job again, so answer as for a job
+            # still running, with how long the API asked to wait.
+            forget_api_error()
+            return build_in_progress_response(
+                ToolResult(
+                    success=True,
+                    in_progress=True,
+                    job_id=job_id,
+                    rate_limited=True,
+                    retry_after=e.retry_after,
+                ),
+                job_id,
+            )
         return {"success": False, "job_id": job_id, "error": f"API error: {str(e)}"}
     except Exception as e:
         return {"success": False, "job_id": job_id, "error": f"Unexpected error: {str(e)}"}

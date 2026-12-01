@@ -3,6 +3,137 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## 0.10.0
+
+The server now talks to deAPI only through the deAPI Python SDK's public API (`deapi-sdk` 0.8),
+answers rate limits within the tool call, words the API's refusals so an agent can act on them,
+and no longer publishes API limits of its own. Tool names and annotations are unchanged;
+parameter and result changes are listed below.
+
+### Fixed
+- A rate-limited (429) call no longer outlasts the tool call. Before, a 429 was retried after a
+  `Retry-After` of up to 60 s on each of `DEAPI_MAX_RETRIES` retries, so one job submission could
+  wait about three minutes: past `DEAPI_TOOL_MAX_WAIT` and the call timeout of many MCP clients.
+  The job could then be created after the client gave up, and a retry by the agent paid twice.
+  Now a 429 is retried only when its `Retry-After` is at most 5 s, and a write (job submission,
+  price quote, key change) at most once; reads keep `DEAPI_MAX_RETRIES`. A longer `Retry-After`
+  is reported at once. Either way the result says how long to wait (from `Retry-After`) and, for
+  a write, that nothing was processed or charged.
+- A 429 while waiting for a job that was already submitted no longer ends the call as a failure,
+  which could lead an agent to submit the paid job again. The tool answers as for a job still
+  running (`success: true`, `done: false`, `job_id`, and the `check_job_status` call to make),
+  with `rate_limited: true` and how long to wait from `Retry-After`. `check_job_status` answers a
+  429 the same way. Other errors while waiting keep their handling.
+- A request naming a retired model (410 `model_retired`) now says which model, the date it was
+  retired and the model to use instead, from the API's response, rather than a bare API error.
+- A 403 is told apart by the API's code: a key whose IP allowlist does not include this server, a
+  key whose role needs ADMIN (`insufficient_permissions`), and a suspended account (the API's
+  JSON 403 without a code; a 403 page from a proxy in between keeps its own text). Before, every
+  403 from the account tools read "needs an ADMIN key".
+- Job ids are validated before any request: `check_job_status` (and the job poller) accept only a
+  plain id (letters, digits, `-`, `_`, as the generation tools return them) and refuse anything
+  else, such as `.` or `..`, as an input error, so an id can only ever name a job.
+- A caller token made only of whitespace is treated as no token, the same as a missing one.
+- Text taken from an API error into a tool's error is bounded: the API's message with its field
+  errors at most 2000 characters (the SDK's bound), a code or a model name at most 200, cut
+  with an ellipsis.
+- The server's log keeps request URLs and response content out: the HTTP client's loggers
+  (`httpx`, `httpcore`), `sse_starlette` and the MCP library's SSE transport log at WARNING, also
+  when a deployment builds the app with `create_app()` and its own logging configuration (a
+  stricter level it sets is kept). The server's own log lines are unchanged.
+
+### Changed
+- Synchronous (fast) transcription is now available to all accounts; the limited-availability
+  notes were removed from the README and the `audio_transcription_sync` and
+  `audio_transcription_sync_price` descriptions. A 404 / 422 on `model` is still reported with a
+  pointer to `audio_transcription`, now saying that synchronous transcription is not available
+  for this request rather than for the account.
+- Every tool calls the SDK's typed method for its endpoint (`images.generate`,
+  `video.animate`, `audio.synthesize`, `transcription.create`, `web.search`, ... and their
+  `*_price` quotes). Unset card-driven parameters (`width`, `height`, `steps`, `frames`, `fps`,
+  the TTS voice of the requested language, music format, steps and guidance, an upscale's
+  `scale`) are filled by the SDK from the model card, for a job and its quote alike. Nothing is
+  guessed when the card is silent: the quotes no longer send a fixed 512x512, 4 steps or
+  guidance 0, and speech no longer falls back to en-us / mp3 / 1.0 / 24000.
+- One model catalogue cache for the process (the SDK's `ModelCardCache`, per account, the 256
+  most recently used accounts, TTL `DEAPI_MODEL_CACHE_TTL`): card defaults, tool descriptions and `get_available_models` share it,
+  so a tool call fetches the catalogue at most once, and not at all while it is fresh.
+- Refusals are worded from the SDK's typed errors (401, 403 by reason, 410 retired model, 422
+  with every field error, 429), in one place.
+- The tools no longer publish or enforce API limits of their own. These bounds are gone from the
+  tool schemas, so the API (and the model card) decides: `text_to_music` and
+  `text_to_music_price` `duration` (was 10-600 s, which no model allows in full),
+  `inference_steps`, `guidance_scale` and `bpm` ceilings; `speed` floor on the TTS tools (now
+  only above 0); `lang` length on the transcription tools; `width`/`height` ceilings on the
+  image and video price tools; `scale` ceiling on `video_upscale`; the 3-character minimum of
+  the prompt booster's prompts; the `name`, `spend_limit`, `ip_whitelist` and page `limit`
+  ceilings on the account tools. Only sanity floors (`>= 0`, `>= 1`, `> 0`) and this server's
+  own cap on media list length remain. Out-of-range values come back as the API's 422.
+- Tool descriptions quote no limits, sizes or price multipliers; they point to the model list
+  (`get_available_models`) instead. A caller's `webhook_url` and `webhook_secret` are no longer
+  checked for length here (the https and secret-needs-URL rules stay); the API's 422 says why.
+- Media fetched from a URL is bounded by this server's own memory guards, configurable and not
+  the API's limits: one fetched file at most `DEAPI_MAX_IMAGE_FETCH_MB` (10),
+  `DEAPI_MAX_AUDIO_FETCH_MB` (20) or `DEAPI_MAX_VIDEO_FETCH_MB` (50), each never above
+  `DEAPI_MAX_UPLOAD_MB`. Each caller (API key) runs at most `DEAPI_MAX_MEDIA_FETCHES_PER_CALLER`
+  (4) media fetches at once; another waits at most `DEAPI_MEDIA_FETCH_SLOT_WAIT` (10 s) for a slot
+  and is then refused with "try again shortly", so no caller can hold up another's. The whole
+  process runs at most `DEAPI_MAX_MEDIA_FETCHES` (64) at once, and all its fetches together
+  reserve at most `DEAPI_MEDIA_FETCH_BUDGET_MB` (256 MB; each reserves its type's cap before it
+  starts, lowered to the response's declared size once it is known, and a cap above the budget
+  is clamped to it), each with the same bounded wait. One caller may hold at most an eighth of
+  that budget, never less than the largest type cap (50 MB with the defaults); beyond it, that
+  caller's own fetches wait and then get the per-key "too many media downloads" error. Media
+  host names are resolved on a thread pool of their own (`DEAPI_MEDIA_DNS_THREADS`, 32), so a
+  slow name server holds up only media fetches. Each caller has at most one lookup running at a
+  time, and a lookup still running after its fetch was stopped keeps its caller's slot and
+  lookup until it returns. One fetch
+  takes at most `DEAPI_MEDIA_FETCH_TIMEOUT` (30 s), and one whose average speed stays below
+  `DEAPI_MEDIA_FETCH_MIN_KBPS` (32 kB/s) after its first 5 seconds is stopped. A media URL with
+  an internationalised host name is fetched (its name is sent in IDNA form), and any malformed
+  media URL is reported as the usual input error.
+- Request bodies on `/mcp` are capped by one setting, `DEAPI_MAX_REQUEST_MB` (MiB, default and
+  maximum 4, the limit the MCP library under this server already applied): a larger declared
+  size is refused with 413 at once, and a body is otherwise counted as it is read and refused as
+  soon as it passes the cap. Nothing is read ahead of authentication. A body stopped at the cap
+  is answered with 413 and leaves no error traceback in the server log. Media sent inline (data
+  URIs, base64) travel in that body, so about 3 MB of media fit in one request, as before;
+  larger files go by URL (up to 10 MB per image, 20 MB per audio file, 50 MB per video, 75 MB
+  per call).
+- Some requests are encoded differently, same fields: `text_to_video`, URL transcriptions,
+  `text_to_music` without a reference file and several quotes are sent as JSON; the prompt
+  booster and the fast transcription quote as multipart; `image_to_video` reference files as
+  numbered parts (`ref_images[0]`, ...), in the same order. Uploads carry the content type this
+  server detected.
+- `guidance` is sent on a generation only when the caller sets it (no current model takes it;
+  the card's default applies).
+- Speech: outside `custom_voice` mode no voice is sent unless the caller gives one (the API
+  needs a voice only there: a clone takes `ref_audio`, a design takes `instruct`); the job and
+  its quote send the same fields.
+- `video_upscale` and its quote: an unset `scale` is the card's default factor, else the
+  smallest of the range. A `scale` given for a fixed-factor model is no longer refused here; the
+  API's 422 says why.
+- `audio_transcription_sync`: an empty, null or missing transcript is an empty result
+  (`success: true`, `result: ""`) instead of "The API answered without a transcript."
+
+### Added
+- `text_to_music_price` takes `audio_format`, so the quote is checked against the format the job
+  will use.
+- `CLAUDE.md`: "New endpoints: SDK first". New endpoints and API behaviour changes land in the
+  SDK first; this server then calls the SDK method. The raw `client.request()` path only for
+  what the SDK lacks, marked `TODO(sdk)`.
+- Golden results: every tool's requests and result, replayed against a fake deAPI
+  (`tests/test_golden_tools.py`).
+
+### Removed
+- From the Python API of the package: `DeapiClient.submit_job`, `calculate_price`, `post_sync`,
+  `get_balance`, `_request` (use `submit`, `quote`, `call` or `request`); the server's own model
+  cache and its pagination; `resolve_generation_params`; `ensure_model_cache(ttl=)` and
+  `ModelEnrichmentMiddleware(ttl=)`.
+
+### Dependencies
+- `deapi-sdk>=0.8,<0.9`, used only through its public API (no private SDK modules).
+
 ## 0.9.0
 
 ### Added

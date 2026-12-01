@@ -22,7 +22,7 @@ Production-ready Model Context Protocol (MCP) server for the [deAPI](https://dea
 ### Audio Tools
 - `audio_transcription` - Transcribe audio files to text using Whisper models
 - `audio_transcription_price` - Calculate transcription cost
-- `audio_transcription_sync` - Fast transcription for short audio clips (currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai)): the text comes back in the same response, with no job to wait for. For voice notes, commands, short clips; for anything longer use the regular transcription, `audio_transcription`. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`
+- `audio_transcription_sync` - Fast transcription for short audio clips (currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai)): the text comes back in the same response, with no job to wait for. For voice notes, commands, short clips; for anything longer use the regular transcription, `audio_transcription`.
 - `audio_transcription_sync_price` - Calculate fast transcription cost (per second of audio)
 - `text_to_audio` - Convert text to natural speech (TTS)
 - `text_to_audio_price` - Calculate TTS cost
@@ -258,6 +258,11 @@ Use audio_transcription with:
 - include_ts: true
 ```
 
+   Media inputs (images, audio, video) are a URL or the file inline as a data URI or base64.
+   Inline media travel in the MCP request itself, which takes at most 4 MiB, so about 3 MB of
+   media per request; send a larger file by URL (this server fetches up to 10 MB per image,
+   20 MB per audio file and 50 MB per video, 75 MB per call in all).
+
    For a short clip, fast transcription (currently up to 60 s; see the
    [deAPI docs](https://docs.deapi.ai)): use `audio_transcription_sync` with the same `audio`,
    and the transcript comes back in the response, with no job to wait for. For voice notes,
@@ -270,7 +275,7 @@ Use audio_transcription with:
 
 ### Key Components
 
-- **DeapiClient** (`deapi_mcp/deapi_client.py`): HTTP client with auth forwarding, built on the [deAPI Python SDK](https://github.com/deapi-ai/deapi-python-sdk) transport
+- **DeapiClient** (`deapi_mcp/deapi_client.py`): the [deAPI Python SDK](https://github.com/deapi-ai/deapi-python-sdk) client of one tool call, for the caller's key, over a shared connection pool and a shared model catalogue cache
 - **PollingManager** (`deapi_mcp/polling_manager.py`): Smart adaptive polling for async jobs
 - **Schemas** (`deapi_mcp/schemas.py`): Pydantic models for type safety
 - **Auth code store** (`deapi_mcp/auth_code_store.py`): single-use OAuth authorization codes, in Redis when `DEAPI_REDIS_HOST` is set (so any replica can finish a login), otherwise in process memory
@@ -303,6 +308,10 @@ Polling uses exponential backoff with a configurable multiplier (default: 1.5x,
 ### Error Handling
 
 - **HTTP Errors**: Reads are retried up to 3 times (`DEAPI_MAX_RETRIES`) with exponential backoff; a job submission is retried only when it provably was not processed (rate limited, or the connection never opened), so a job is never submitted twice
+- **Rate limits (429)**: a retry waits the API's `Retry-After`, but never more than 5 s, and a write (job submission, price quote, key change) is retried at most once, so a rate-limited call gives up well inside `DEAPI_TOOL_MAX_WAIT`. The result then says how long to wait (from `Retry-After`) and that nothing was charged
+- **Retired models (410)**: the error names the model, the date it was retired and its replacement
+- **Refusals (403)**: told apart by the API's code: a key's IP allowlist, a key role that needs ADMIN, or a suspended account
+- **Limits**: the tools publish no API limits (lengths, sizes, ranges, prices) of their own; those are on the model card (`get_available_models`) and in the API's own error when a value is out of range
 - **Long jobs**: one tool call waits at most `DEAPI_TOOL_MAX_WAIT` (45 s, below the 60 s call timeout many MCP clients use). A job still running then returns `success: true, done: false` with its `job_id`, and `check_job_status(job_id, wait_seconds=...)` resumes the wait
 - **Job Failures**: Reported with the API's reason, error code, and whether the job is retryable / was refunded
 - **API Errors**: Properly formatted error responses
@@ -322,8 +331,26 @@ DEAPI_API_VERSION=v2
 
 # HTTP Client
 DEAPI_HTTP_TIMEOUT=30.0
-# Media one tool call uploads, in MB (all its files; deAPI's own request cap is 75 MB)
+# Media one tool call uploads, in MB (all its files): this server's own limit
 DEAPI_MAX_UPLOAD_MB=75
+# Largest media file fetched from a URL, by type, in MB: server limits
+DEAPI_MAX_IMAGE_FETCH_MB=10
+DEAPI_MAX_AUDIO_FETCH_MB=20
+DEAPI_MAX_VIDEO_FETCH_MB=50
+# Media fetches per caller at once, seconds to wait for a slot, seconds per fetch, and the
+# slowest average speed (kB/s) a fetch may keep after its first 5 s
+DEAPI_MAX_MEDIA_FETCHES_PER_CALLER=4
+DEAPI_MEDIA_FETCH_SLOT_WAIT=10
+DEAPI_MEDIA_FETCH_TIMEOUT=30
+DEAPI_MEDIA_FETCH_MIN_KBPS=32
+# Media fetches at once in the whole process, the memory (MB) they may reserve together (one
+# caller at most an eighth of it, never less than the largest type cap), and the threads
+# resolving media host names
+DEAPI_MAX_MEDIA_FETCHES=64
+DEAPI_MEDIA_FETCH_BUDGET_MB=256
+DEAPI_MEDIA_DNS_THREADS=32
+# Largest request body on /mcp, in MiB (at most 4): inline base64 media up to about 3 MB
+DEAPI_MAX_REQUEST_MB=4
 DEAPI_MAX_RETRIES=3
 
 # Seconds one tool call waits before returning done=false and the job_id
@@ -386,7 +413,8 @@ With internal webhooks on, every job the server submits carries its own receiver
 mcp-server-deapi/
 ├── deapi_mcp/
 │   ├── server_remote.py       # Streamable-HTTP MCP server
-│   ├── deapi_client.py        # HTTP client with auth forwarding
+│   ├── deapi_client.py        # deAPI SDK client per tool call
+│   ├── api_errors.py          # SDK errors worded for the agent
 │   ├── polling_manager.py     # Smart adaptive polling logic
 │   ├── schemas.py             # Pydantic models
 │   ├── config.py              # Configuration management
@@ -397,11 +425,11 @@ mcp-server-deapi/
 │   ├── oauth_clients.py       # Public clients: DCR and Client ID Metadata Documents
 │   ├── consent.py             # Sign-in screen at /authorize
 │   ├── auth_code_store.py     # OAuth authorization codes (Redis or in-memory)
-│   ├── middleware.py          # Per-account model cache, enriched tool descriptions
+│   ├── middleware.py          # Model cards of a call, enriched tool descriptions
 │   ├── landing.py             # Setup page at /
 │   ├── icons.py               # deAPI icon served to clients
 │   ├── client_icons.py        # Client pictures on the sign-in screen
-│   ├── utils.py               # Shared helpers (form_bool, ...)
+│   ├── utils.py               # Shared helpers (uploads, safe URL fetch, ...)
 │   ├── observability.py       # Per-call outcome, injectable metrics sinks
 │   ├── webhooks.py            # Internal completion-webhook receiver
 │   └── tools/                 # Tool implementations

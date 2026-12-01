@@ -2,12 +2,13 @@
 
 from typing import Annotated, Any, Literal, Optional
 
+from deapi_sdk import is_sync_transcription_unavailable
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
-from ..middleware import ensure_model_cache, get_cached_model
+from ..middleware import ensure_model_cache
 from ..polling_manager import PollingManager
-from ..utils import form_bool, prepare_audio_upload_async, prepare_video_upload_async
+from ..utils import prepare_audio_upload_async, prepare_video_upload_async, sdk_file
 from ._price_helpers import _to_number, get_model_defaults, get_model_features, get_model_limits
 from ._responses import (
     build_job_response,
@@ -30,11 +31,11 @@ TimestampLevel = Literal["segment", "word", "char"]
 _TS_LEVEL_HELP = (
     "Timestamp granularity: 'segment', 'word' or 'char'; implies include_ts. Only the levels "
     "a model lists under 'ts_level' in the model list are accepted; others are rejected. "
-    "Finer than segment costs 1.5x on models that price it"
+    "Finer than segment costs more on models that price it (see the model list)"
 )
 _DIARIZE_HELP = (
     "Label who is speaking; implies include_ts. Only on models marked 'diarize' in the model "
-    "list; other models reject it. Costs 1.5x, not stacked with a finer ts_level"
+    "list; other models reject it. Costs more, not stacked with a finer ts_level"
 )
 
 # The default transcription model: it honours `lang`, returns segments and supports
@@ -52,83 +53,15 @@ _LANG_HELP = (
 )
 
 
-def _add_transcription_params(
-    form_data: dict[str, Any],
-    ts_level: Optional[str] = None,
-    diarize: Optional[bool] = None,
-    lang: Optional[str] = None,
-    include_metadata: Optional[bool] = None,
-) -> dict[str, Any]:
-    """Add the optional transcription controls to a form payload.
-
-    Each is omitted when unset so the API applies its own default, and each is
-    supported only by some models — `ts_level='word'` and `diarize` in
-    particular are rejected by models that do not declare them in
-    `info.limits.timestamp_levels`.
-
-    A `ts_level` only means something with timestamps on: without `include_ts`
-    the API silently collapses it back to 'segment' and returns no timestamps
-    at all, so asking for a level turns them on.
-    """
-    if ts_level:
-        form_data["ts_level"] = ts_level
-        form_data["include_ts"] = form_bool(True)
-    if diarize is not None:
-        form_data["diarize"] = form_bool(diarize)
-    if lang:
-        form_data["lang"] = lang
-    if include_metadata is not None:
-        form_data["include_metadata"] = form_bool(include_metadata)
-    return form_data
-
-
 def _pinned_limit(model_slug: str, key: str) -> Any:
     """The value a model fixes a knob at (`min_<key>` == `max_<key>`), else None.
 
     The music cards publish no defaults for steps or guidance, only a range
-    that every current model pins to one value (steps 8, guidance 1).
+    that most current models pin to one value.
     """
     limits = get_model_limits(model_slug)
     lo, hi = limits.get(f"min_{key}"), limits.get(f"max_{key}")
     return _to_number(lo) if lo is not None and str(lo) == str(hi) else None
-
-
-def _tts_defaults(model_slug: str, lang: Optional[str] = None) -> dict[str, Any]:
-    """Voice, language and format defaults from the model's own card.
-
-    These differ per model in ways a fixed default cannot satisfy: Kokoro
-    speaks "en-us" while the Qwen3 models want "English", and every current
-    TTS model emits mp3 only. A hardcoded lang/format sent the wrong value to
-    at least one model in every case, which the API rejected with a 422.
-
-    The voice has to belong to the language: the API checks it against that
-    language's own voice list, so Kokoro's default 'af_alloy' is a 422 with
-    lang='fr-fr'. Given a `lang`, the card default is kept only when that
-    language offers it, otherwise the language's first voice is used.
-    """
-    defaults = get_model_defaults(model_slug)
-    card = get_cached_model(model_slug)
-    languages = card.languages if card and card.languages else []
-
-    # When the card's defaults are silent, the first listed language and its
-    # first voice are at least values the model is known to accept.
-    resolved_lang = lang or defaults.get("lang") or (languages[0].slug if languages else None)
-    language = next((entry for entry in languages if entry.slug == resolved_lang), None)
-    if language is None and languages and not lang:
-        language = languages[0]
-    voices = [v.slug for v in language.voices] if language else []
-
-    voice = defaults.get("voice")
-    if voices and voice not in voices:
-        voice = voices[0]
-
-    return {
-        "voice": voice or (voices[0] if voices else None),
-        "lang": resolved_lang,
-        "format": defaults.get("format"),
-        "speed": _to_number(defaults.get("speed")),
-        "sample_rate": _to_number(defaults.get("sample_rate")),
-    }
 
 
 def _music_format_default(model_slug: str) -> str:
@@ -170,10 +103,7 @@ async def audio_transcription(
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
     lang: Annotated[
         Optional[str],
-        Field(
-            max_length=16,
-            description=_LANG_HELP,
-        ),
+        Field(description=_LANG_HELP),
     ] = None,
     return_result_in_response: Annotated[
         bool,
@@ -190,7 +120,7 @@ async def audio_transcription(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -209,27 +139,24 @@ async def audio_transcription(
     try:
         client = get_client()
         async with client:
-            # Prepare audio file for multipart upload
-            field_name, file_tuple = await prepare_audio_upload_async(audio, "source_file")
+            upload = await prepare_audio_upload_async(audio, "source_file")
 
-            # Prepare form data (non-file parameters)
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang)
-
-            job_response = await client.submit_job(
-                endpoint="audio/transcriptions",
-                data=form_data,
-                files={field_name: file_tuple},
+            job_id = await client.submit(
+                lambda webhook: client.sdk.transcription.create(
+                    source_file=sdk_file(upload),
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
 
@@ -251,7 +178,7 @@ async def audio_transcription_price(
     model: Annotated[str, Field(description=_MODEL_HELP)] = DEFAULT_TRANSCRIPTION_MODEL,
     ts_level: Annotated[Optional[TimestampLevel], Field(description=_TS_LEVEL_HELP)] = None,
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
-    lang: Annotated[Optional[str], Field(max_length=16, description=_LANG_HELP)] = None,
+    lang: Annotated[Optional[str], Field(description=_LANG_HELP)] = None,
 ) -> dict[str, Any]:
     """Calculate price for audio transcription.
 
@@ -264,20 +191,18 @@ async def audio_transcription_price(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang)
-
-            form_data["duration_seconds"] = str(duration_seconds)
-
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.transcription.create_price(
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    duration_seconds=duration_seconds,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -285,14 +210,7 @@ async def audio_transcription_price(
         return {"success": False, "error": f"Unexpected error: {str(e)}"}
 
 
-# Synchronous transcription: fast transcription for short audio clips. One request, the
-# transcript in the response, no job. Its limits are the API's and may change, so none is
-# checked or quoted here: a clip over them is a 422 that states the current limit.
 DEFAULT_SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
-SYNC_AVAILABILITY_NOTE = (
-    "Synchronous transcription is in limited availability; accounts without access get a "
-    "404 or a 422 on `model`."
-)
 # Not every model list shows the sync model (its type is audio_sync2text), so it is a known
 # id here rather than one taken from the catalogue.
 _SYNC_MODEL_HELP = (
@@ -308,38 +226,27 @@ _SYNC_TS_LEVEL_HELP = (
 _LIMITED_FIELDS = ("source_file", "duration_seconds")
 
 
-def _field_errors(e: DeapiAPIError, field: str) -> list[str]:
-    """The API's validation messages for one field of a 422 body, if any."""
-    errors = (e.response or {}).get("errors")
-    if not isinstance(errors, dict):
-        return []
-    messages = errors.get(field)
-    if messages is None:
-        return []
-    return [str(m) for m in (messages if isinstance(messages, list) else [messages])]
-
-
 def _sync_transcription_error(
     e: DeapiAPIError,
     alternative: str = "audio_transcription (regular transcription) with the same audio",
 ) -> dict[str, Any]:
     """Explain the sync endpoint's refusals the caller can act on.
 
-    A 404, or a 422 on `model`, means this account has no access to synchronous
-    transcription. A 422 on the audio (`source_file`, or `duration_seconds` for a
+    A 404, or a 422 on `model`, means synchronous transcription is not available
+    for this request. A 422 on the audio (`source_file`, or `duration_seconds` for a
     quote) is passed through as the API worded it, since it states the current
     limit, with a pointer to `alternative` in case the clip is over it. Anything
     else is reported as the API worded it.
     """
-    if e.status_code == 404 or (e.status_code == 422 and _field_errors(e, "model")):
+    if e.cause is not None and is_sync_transcription_unavailable(e.cause):
         return {
             "success": False,
             "error": (
-                "Synchronous transcription is not available for this account. "
-                f"{SYNC_AVAILABILITY_NOTE} Use audio_transcription instead. (API: {e})"
+                "Synchronous transcription is not available for this request "
+                f"(HTTP 404 / 422 on `model`). Use audio_transcription instead. (API: {e})"
             ),
         }
-    if e.status_code == 422 and any(_field_errors(e, field) for field in _LIMITED_FIELDS):
+    if any(e.field_errors(field) for field in _LIMITED_FIELDS):
         hint = (
             "If the audio is too long or too large for fast transcription (short audio clips), "
             f"use {alternative}."
@@ -372,9 +279,8 @@ async def audio_transcription_sync(
     automatically and returned. A clip over the API's limits is refused with a message that
     states them.
 
-    Synchronous transcription is in limited availability; accounts without access
-    get a 404 or a 422 on `model`, which this tool reports as not available for the
-    account: use audio_transcription then.
+    A 404 or a 422 on `model` means synchronous transcription is
+    not available for this request: use audio_transcription then.
 
     Returns:
         dict: Contains 'success', 'result' with the transcript text, 'request_id',
@@ -385,29 +291,21 @@ async def audio_transcription_sync(
     try:
         client = get_client()
         async with client:
-            field_name, file_tuple = await prepare_audio_upload_async(audio, "source_file")
+            upload = await prepare_audio_upload_async(audio, "source_file")
+            async with client.call(write=True, model=model):
+                # A level means nothing without timestamps; the SDK turns them on for one.
+                done = await client.sdk.transcription.transcribe_sync(
+                    source_file=sdk_file(upload),
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                )
 
-            form_data: dict[str, Any] = {"model": model, "include_ts": form_bool(include_ts)}
-            if ts_level:
-                # A level means nothing without timestamps; asking for one turns them on.
-                form_data["include_ts"] = form_bool(True)
-                form_data["ts_level"] = ts_level
-
-            response = await client.post_sync(
-                endpoint="audio/transcriptions/sync",
-                data=form_data,
-                files={field_name: file_tuple},
-            )
-
-            data = response.get("data") or {}
-            if not isinstance(data, dict) or not isinstance(data.get("transcription"), str):
-                return {
-                    "success": False,
-                    "error": "The API answered without a transcript.",
-                }
+            # An empty, null or missing transcript is "" (a clip with no speech).
+            data = done.model_dump(exclude_unset=True)
             result: dict[str, Any] = {
                 "success": True,
-                "result": data["transcription"],
+                "result": done.transcription,
                 "request_id": data.get("request_id"),
             }
             for key in ("language", "duration", "price", "ts_level", "segments"):
@@ -433,8 +331,8 @@ async def audio_transcription_sync_price(
     """Price of fast transcription for short audio clips (audio_transcription_sync).
 
     Billed per second of audio. Quoting is free. For longer audio quote
-    audio_transcription_price. Synchronous transcription is in limited
-    availability; accounts without access get a 404 or a 422 on `model`.
+    audio_transcription_price. A 404 or a 422 on `model` means synchronous
+    transcription is not available for this request.
 
     Returns:
         dict: Contains 'success' and 'price' information
@@ -442,12 +340,13 @@ async def audio_transcription_sync_price(
     try:
         client = get_client()
         async with client:
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/sync/price",
-                data={"model": model, "duration_seconds": str(duration_seconds)},
+            price = await client.quote(
+                lambda: client.sdk.transcription.transcribe_sync_price(
+                    model=model, duration_seconds=duration_seconds
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return _sync_transcription_error(e, alternative="audio_transcription_price")
@@ -473,8 +372,8 @@ async def text_to_audio(
     speed: Annotated[
         Optional[float],
         Field(
-            ge=0.5,
-            description="Speech speed. Per model (see 'speed' in the model list; most fix it at 1). Defaults to the model's own",
+            gt=0,
+            description="Speech speed. Per model (see 'speed' in the model list; many models fix it). Defaults to the model's own",
         ),
     ] = None,
     audio_format: Annotated[
@@ -514,7 +413,7 @@ async def text_to_audio(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -539,55 +438,37 @@ async def text_to_audio(
     try:
         client = get_client()
         async with client:
-            # Mode, lang and voice all come from the card; a cold cache (first call
-            # after a restart) would send Kokoro's lang to a Qwen3 model.
+            # The mode comes from the card's features (each model implements one and
+            # refuses the others); voice, lang, format, speed and sample rate unset here
+            # the SDK fills from the card, with a voice the language offers. A cold
+            # cache (first call after a restart) would read no card.
             await ensure_model_cache(model=model)
+            # ref_audio is a file upload, so the SDK sends the request as multipart.
+            reference = (
+                sdk_file(await prepare_audio_upload_async(ref_audio, field_name="ref_audio"))
+                if ref_audio
+                else None
+            )
             resolved_mode = mode or _resolve_tts_mode(model)
-
-            card = _tts_defaults(model, lang)
-            request_data = {
-                "text": text,
-                "model": model,
-                "voice": voice if voice is not None else card["voice"],
-                "lang": lang if lang is not None else (card["lang"] or "en-us"),
-                "speed": speed if speed is not None else (card["speed"] or 1.0),
-                "format": audio_format if audio_format is not None else (card["format"] or "mp3"),
-                "sample_rate": (
-                    sample_rate if sample_rate is not None else (card["sample_rate"] or 24000)
+            job_id = await client.submit(
+                lambda webhook: client.sdk.audio.synthesize(
+                    text=text,
+                    model=model,
+                    mode=resolved_mode,
+                    voice=voice,
+                    lang=lang,
+                    speed=speed,
+                    format=audio_format,
+                    sample_rate=sample_rate,
+                    ref_audio=reference,
+                    ref_text=ref_text or None,
+                    instruct=instruct or None,
+                    **webhook,
                 ),
-            }
-            if resolved_mode:
-                request_data["mode"] = resolved_mode
-            if ref_text:
-                request_data["ref_text"] = ref_text
-            if instruct:
-                request_data["instruct"] = instruct
-
-            if ref_audio:
-                # ref_audio is a file upload, so the whole request has to become
-                # multipart; JSON cannot carry it.
-                field_name, file_tuple = await prepare_audio_upload_async(
-                    ref_audio, field_name="ref_audio"
-                )
-                form_data = {
-                    key: form_bool(value) if isinstance(value, bool) else str(value)
-                    for key, value in request_data.items()
-                }
-                job_response = await client.submit_job(
-                    endpoint="audio/speech",
-                    data=form_data,
-                    files={field_name: file_tuple},
-                    webhook_url=webhook_url,
-                    webhook_secret=webhook_secret,
-                )
-            else:
-                job_response = await client.submit_job(
-                    endpoint="audio/speech",
-                    json_data=request_data,
-                    webhook_url=webhook_url,
-                    webhook_secret=webhook_secret,
-                )
-            job_id = job_response.data.request_id
+                webhook_url=webhook_url,
+                webhook_secret=webhook_secret,
+                model=model,
+            )
 
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
@@ -620,8 +501,8 @@ async def text_to_audio_price(
     speed: Annotated[
         Optional[float],
         Field(
-            ge=0.5,
-            description="Speech speed. Per model (see 'speed' in the model list; most fix it at 1). Defaults to the model's own",
+            gt=0,
+            description="Speech speed. Per model (see 'speed' in the model list; many models fix it). Defaults to the model's own",
         ),
     ] = None,
     audio_format: Annotated[
@@ -661,36 +542,27 @@ async def text_to_audio_price(
     try:
         client = get_client()
         async with client:
-            # Mode, lang and voice all come from the card; a cold cache (first call
-            # after a restart) would send Kokoro's lang to a Qwen3 model.
+            # The mode comes from the card's features; voice, lang, format, speed and
+            # sample rate unset here the SDK fills from the card (a voice the language
+            # offers). A cold cache (first call after a restart) would read no card.
             await ensure_model_cache(model=model)
             resolved_mode = mode or _resolve_tts_mode(model)
-
-            card = _tts_defaults(model, lang)
-            request_data = {
-                "text": text,
-                "model": model,
-                "voice": voice if voice is not None else card["voice"],
-                "lang": lang if lang is not None else (card["lang"] or "en-us"),
-                "speed": speed if speed is not None else (card["speed"] or 1.0),
-                "format": audio_format if audio_format is not None else (card["format"] or "mp3"),
-                "sample_rate": (
-                    sample_rate if sample_rate is not None else (card["sample_rate"] or 24000)
+            price = await client.quote(
+                lambda: client.sdk.audio.synthesize_price(
+                    model=model,
+                    text=text,
+                    count_text=count_text,
+                    mode=resolved_mode,
+                    voice=voice,
+                    lang=lang,
+                    speed=speed,
+                    format=audio_format,
+                    sample_rate=sample_rate,
+                    instruct=instruct or None,
                 ),
-            }
-            if resolved_mode:
-                request_data["mode"] = resolved_mode
-            if instruct:
-                request_data["instruct"] = instruct
-            if count_text is not None:
-                request_data["count_text"] = count_text
-
-            price_response = await client.calculate_price(
-                endpoint="audio/speech/price",
-                json_data=request_data,
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -711,10 +583,7 @@ async def video_file_transcription(
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
     lang: Annotated[
         Optional[str],
-        Field(
-            max_length=16,
-            description=_LANG_HELP,
-        ),
+        Field(description=_LANG_HELP),
     ] = None,
     return_result_in_response: Annotated[
         bool,
@@ -731,7 +600,7 @@ async def video_file_transcription(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -751,26 +620,24 @@ async def video_file_transcription(
     try:
         client = get_client()
         async with client:
-            # v2 unified transcription endpoint takes the video as a multipart file upload
-            field_name, file_tuple = await prepare_video_upload_async(video, "source_file")
+            upload = await prepare_video_upload_async(video, "source_file")
 
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang)
-
-            job_response = await client.submit_job(
-                endpoint="audio/transcriptions",
-                data=form_data,
-                files={field_name: file_tuple},
+            job_id = await client.submit(
+                lambda webhook: client.sdk.transcription.create(
+                    source_file=sdk_file(upload),
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion using audio job type (same processing)
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
 
@@ -792,7 +659,7 @@ async def video_file_transcription_price(
     model: Annotated[str, Field(description=_MODEL_HELP)] = DEFAULT_TRANSCRIPTION_MODEL,
     ts_level: Annotated[Optional[TimestampLevel], Field(description=_TS_LEVEL_HELP)] = None,
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
-    lang: Annotated[Optional[str], Field(max_length=16, description=_LANG_HELP)] = None,
+    lang: Annotated[Optional[str], Field(description=_LANG_HELP)] = None,
 ) -> dict[str, Any]:
     """Calculate price for video file transcription.
 
@@ -805,20 +672,18 @@ async def video_file_transcription_price(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang)
-
-            form_data["duration_seconds"] = str(duration_seconds)
-
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.transcription.create_price(
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    duration_seconds=duration_seconds,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -839,10 +704,7 @@ async def video_url_transcription(
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
     lang: Annotated[
         Optional[str],
-        Field(
-            max_length=16,
-            description=_LANG_HELP,
-        ),
+        Field(description=_LANG_HELP),
     ] = None,
     include_metadata: Annotated[
         Optional[bool],
@@ -865,7 +727,7 @@ async def video_url_transcription(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -885,23 +747,23 @@ async def video_url_transcription(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "source_url": video_url,
-                "include_ts": form_bool(include_ts),
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang, include_metadata)
-
-            job_response = await client.submit_job(
-                endpoint="audio/transcriptions",
-                data=form_data,
+            job_id = await client.submit(
+                lambda webhook: client.sdk.transcription.create(
+                    source_url=video_url,
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    include_metadata=include_metadata,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion using audio job type (same processing)
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
 
@@ -931,7 +793,7 @@ async def video_url_transcription_price(
     model: Annotated[str, Field(description=_MODEL_HELP)] = DEFAULT_TRANSCRIPTION_MODEL,
     ts_level: Annotated[Optional[TimestampLevel], Field(description=_TS_LEVEL_HELP)] = None,
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
-    lang: Annotated[Optional[str], Field(max_length=16, description=_LANG_HELP)] = None,
+    lang: Annotated[Optional[str], Field(description=_LANG_HELP)] = None,
     include_metadata: Annotated[
         Optional[bool],
         Field(
@@ -941,7 +803,7 @@ async def video_url_transcription_price(
     platform: Annotated[
         Optional[str],
         Field(
-            description="Source platform: 'youtube', 'twitter', 'twitch', 'kick' or 'tiktok'. Changes the price substantially — tiktok can be ~9x youtube. Only valid together with duration_seconds"
+            description="Source platform: 'youtube', 'twitter', 'twitch', 'kick' or 'tiktok'. Changes the price substantially (tiktok costs far more than youtube). Only valid together with duration_seconds"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -969,26 +831,21 @@ async def video_url_transcription_price(
                 return input_error_response(
                     "'platform' is only accepted with 'duration_seconds'; with a URL the API derives the platform from the source."
                 )
-
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang, include_metadata)
-
-            if video_url:
-                form_data["source_url"] = video_url
-            if duration_seconds is not None:
-                form_data["duration_seconds"] = str(duration_seconds)
-            if platform:
-                form_data["platform"] = platform
-
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.transcription.create_price(
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    include_metadata=include_metadata,
+                    platform=platform or None,
+                    source_url=video_url or None,
+                    duration_seconds=duration_seconds,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -1009,14 +866,11 @@ async def text_to_music(
             description="Music generation model name that supports txt2music (e.g., 'AceStep_1_5_XL_Turbo_INT8')"
         ),
     ],
-    lyrics: Annotated[
-        str, Field(description="Song lyrics (max 10000 chars). Use '[Instrumental]' for no vocals")
-    ],
+    lyrics: Annotated[str, Field(description="Song lyrics. Use '[Instrumental]' for no vocals")],
     duration: Annotated[
         float,
         Field(
-            ge=10,
-            le=600,
+            gt=0,
             description="Audio duration in seconds. Bounds per model ('duration' in the model list)",
         ),
     ],
@@ -1024,7 +878,6 @@ async def text_to_music(
         Optional[int],
         Field(
             ge=1,
-            le=100,
             description="Number of inference steps. Leave unset when the model fixes it (see 'steps' in the model list)",
         ),
     ] = None,
@@ -1032,7 +885,6 @@ async def text_to_music(
         Optional[float],
         Field(
             ge=0.0,
-            le=20.0,
             description="Guidance scale. Leave unset when the model fixes it (see 'guidance' in the model list)",
         ),
     ] = None,
@@ -1046,8 +898,7 @@ async def text_to_music(
     bpm: Annotated[
         Optional[int],
         Field(
-            ge=30,
-            le=300,
+            ge=1,
             description="Beats per minute (optional). Bounds per model ('bpm' in the model list)",
         ),
     ] = None,
@@ -1055,7 +906,10 @@ async def text_to_music(
         Optional[str], Field(description="Musical key/scale, e.g. 'C major', 'F# minor' (optional)")
     ] = None,
     timesignature: Annotated[
-        Optional[int], Field(description="Time signature: 2, 3, 4, or 6 (optional)")
+        Optional[int],
+        Field(
+            description="Time signature as beats per bar, e.g. 4 (optional; allowed values per model)"
+        ),
     ] = None,
     vocal_language: Annotated[
         Optional[str], Field(description="Vocal language code, e.g. 'en', 'es' (optional)")
@@ -1063,7 +917,7 @@ async def text_to_music(
     reference_audio: Annotated[
         Optional[str],
         Field(
-            description="Reference audio for style transfer (URL, data URI, or base64). Its length must be within the model's window ('ref_audio' in the model list, e.g. 5-60s)"
+            description="Reference audio for style transfer (URL, data URI, or base64). Its length must be within the model's window ('ref_audio' in the model list)"
         ),
     ] = None,
     webhook_url: Annotated[
@@ -1075,7 +929,7 @@ async def text_to_music(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -1093,12 +947,10 @@ async def text_to_music(
     try:
         client = get_client()
         async with client:
-            # The API requires `format` and accepts only what the card lists
-            # under info.limits.output_formats; every current music model is
-            # mp3-only, so a fixed default would fail on all of them.
+            # Both are required by the API; every current model pins them and
+            # publishes only the range, not a default. The format the API accepts is
+            # what the card lists under info.limits.output_formats.
             await ensure_model_cache(model=model)
-            # Both are required by the API; every current model pins them
-            # (steps 8, guidance 1) and publishes only the range, not a default.
             if inference_steps is None:
                 inference_steps = _pinned_limit(model, "steps")
             if guidance_scale is None:
@@ -1107,41 +959,33 @@ async def text_to_music(
                 return input_error_response(
                     "inference_steps and guidance_scale are required for this model: it does not fix them (see its limits in the model list)."
                 )
-            form_data = {
-                "caption": caption,
-                "model": model,
-                "lyrics": lyrics,
-                "duration": str(duration),
-                "inference_steps": str(inference_steps),
-                "guidance_scale": str(guidance_scale),
-                "seed": str(seed),
-                "format": audio_format or _music_format_default(model),
-            }
-
-            if bpm is not None:
-                form_data["bpm"] = str(bpm)
-            if keyscale is not None:
-                form_data["keyscale"] = keyscale
-            if timesignature is not None:
-                form_data["timesignature"] = str(timesignature)
-            if vocal_language is not None:
-                form_data["vocal_language"] = vocal_language
-
-            files = {}
-            if reference_audio:
-                field_name, file_tuple = await prepare_audio_upload_async(
-                    reference_audio, "reference_audio"
-                )
-                files[field_name] = file_tuple
-
-            job_response = await client.submit_job(
-                endpoint="audio/music",
-                data=form_data,
-                files=files if files else None,
+            # A reference_audio makes the SDK send the request as multipart.
+            reference = (
+                sdk_file(await prepare_audio_upload_async(reference_audio, "reference_audio"))
+                if reference_audio
+                else None
+            )
+            job_id = await client.submit(
+                lambda webhook: client.sdk.audio.compose(
+                    caption=caption,
+                    model=model,
+                    lyrics=lyrics,
+                    duration=duration,
+                    inference_steps=inference_steps,
+                    guidance_scale=guidance_scale,
+                    seed=seed,
+                    format=audio_format or _music_format_default(model),
+                    bpm=bpm,
+                    keyscale=keyscale,
+                    timesignature=timesignature,
+                    vocal_language=vocal_language,
+                    reference_audio=reference,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
@@ -1162,11 +1006,17 @@ async def text_to_music_price(
     ],
     duration: Annotated[
         float,
-        Field(ge=10, le=600, description="Audio duration in seconds, as the job will send it"),
+        Field(gt=0, description="Audio duration in seconds, as the job will send it"),
     ],
     inference_steps: Annotated[
         Optional[int],
-        Field(ge=1, le=100, description="Inference steps. Leave unset when the model fixes it"),
+        Field(ge=1, description="Inference steps. Leave unset when the model fixes it"),
+    ] = None,
+    audio_format: Annotated[
+        Optional[str],
+        Field(
+            description="Output format the job will use (the longest duration the API accepts can depend on it). Leave unset for the model's own default"
+        ),
     ] = None,
 ) -> dict[str, Any]:
     """Calculate price for text-to-music generation.
@@ -1184,18 +1034,16 @@ async def text_to_music_price(
                 return input_error_response(
                     "inference_steps is required for this model: it does not fix it (see its limits in the model list)."
                 )
-            form_data = {
-                "model": model,
-                "duration": str(duration),
-                "inference_steps": str(inference_steps),
-            }
-
-            price_response = await client.calculate_price(
-                endpoint="audio/music/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.audio.compose_price(
+                    model=model,
+                    duration=duration,
+                    inference_steps=inference_steps,
+                    format=audio_format or _music_format_default(model),
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}
@@ -1216,10 +1064,7 @@ async def audio_url_transcription(
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
     lang: Annotated[
         Optional[str],
-        Field(
-            max_length=16,
-            description=_LANG_HELP,
-        ),
+        Field(description=_LANG_HELP),
     ] = None,
     include_metadata: Annotated[
         Optional[bool],
@@ -1242,7 +1087,7 @@ async def audio_url_transcription(
     webhook_secret: Annotated[
         Optional[str],
         Field(
-            description="32-255 char key deAPI signs the callback with (HMAC-SHA256). Needs webhook_url. A secret given in chat stays in the transcript"
+            description="Key deAPI signs the callback with (HMAC-SHA256); the API sets its length rules. Needs webhook_url. A secret given in chat stays in the transcript"
         ),
     ] = None,
 ) -> dict[str, Any]:
@@ -1262,23 +1107,23 @@ async def audio_url_transcription(
     try:
         client = get_client()
         async with client:
-            form_data = {
-                "source_url": audio_url,
-                "include_ts": form_bool(include_ts),
-                "model": model,
-                "return_result_in_response": form_bool(return_result_in_response),
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang, include_metadata)
-
-            job_response = await client.submit_job(
-                endpoint="audio/transcriptions",
-                data=form_data,
+            job_id = await client.submit(
+                lambda webhook: client.sdk.transcription.create(
+                    source_url=audio_url,
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    include_metadata=include_metadata,
+                    return_result_in_response=return_result_in_response,
+                    **webhook,
+                ),
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
+                model=model,
             )
-            job_id = job_response.data.request_id
 
-            # Poll for completion using audio job type
             polling_manager = PollingManager(client, job_type="audio")
             result = await polling_manager.poll_until_complete(job_id)
 
@@ -1303,7 +1148,7 @@ async def audio_url_transcription_price(
     ] = None,
     ts_level: Annotated[Optional[TimestampLevel], Field(description=_TS_LEVEL_HELP)] = None,
     diarize: Annotated[Optional[bool], Field(description=_DIARIZE_HELP)] = None,
-    lang: Annotated[Optional[str], Field(max_length=16, description=_LANG_HELP)] = None,
+    lang: Annotated[Optional[str], Field(description=_LANG_HELP)] = None,
     include_metadata: Annotated[
         Optional[bool],
         Field(
@@ -1341,27 +1186,21 @@ async def audio_url_transcription_price(
                 return input_error_response(
                     "'platform' is only accepted with 'duration_seconds'; with a URL the API derives the platform from the source."
                 )
-
-            form_data = {
-                "include_ts": form_bool(include_ts),
-                "model": model,
-            }
-            _add_transcription_params(form_data, ts_level, diarize, lang, include_metadata)
-
-            if platform:
-                form_data["platform"] = platform
-
-            if audio_url:
-                form_data["source_url"] = audio_url
-            if duration_seconds is not None:
-                form_data["duration_seconds"] = str(duration_seconds)
-
-            price_response = await client.calculate_price(
-                endpoint="audio/transcriptions/price",
-                data=form_data,
+            price = await client.quote(
+                lambda: client.sdk.transcription.create_price(
+                    model=model,
+                    include_ts=include_ts,
+                    ts_level=ts_level or None,
+                    diarize=diarize,
+                    lang=lang or None,
+                    include_metadata=include_metadata,
+                    platform=platform or None,
+                    source_url=audio_url or None,
+                    duration_seconds=duration_seconds,
+                ),
+                model=model,
             )
-
-            return build_price_response(price_response)
+            return build_price_response(price)
 
     except DeapiAPIError as e:
         return {"success": False, "error": f"API error: {str(e)}"}

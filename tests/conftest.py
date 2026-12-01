@@ -27,6 +27,16 @@ def _no_client_icon_fetch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _fresh_model_catalogue():
+    """Every test starts with no catalogue cached and no cards loaded for its call."""
+    from deapi_mcp.middleware import clear_model_caches
+
+    clear_model_caches()
+    yield
+    clear_model_caches()
+
+
+@pytest.fixture(autouse=True)
 def _no_live_key_check(monkeypatch):
     """Tests carry made-up keys and must never ask the real API about them.
 
@@ -67,6 +77,19 @@ def auth_headers(app_client):
         "Accept": "application/json, text/event-stream",
         "Content-Type": "application/json",
     }
+
+
+@pytest.fixture
+def fake_api():
+    """A fake deAPI on the HTTP layer (tests/golden_harness.py), with a caller's key set.
+
+    The tools run for real against it: read what they sent with ``fake_api.fields(path)``
+    and ``fake_api.files(path)``. Its catalogue is the recorded real one.
+    """
+    from tests.golden_harness import fake_deapi
+
+    with fake_deapi("tok-fake-api") as api:
+        yield api
 
 
 @pytest.fixture
