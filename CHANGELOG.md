@@ -33,6 +33,8 @@ parameter and result changes are listed below.
 - Job ids are validated before any request: `check_job_status` (and the job poller) accept only a
   plain id (letters, digits, `-`, `_`, as the generation tools return them) and refuse anything
   else, such as `.` or `..`, as an input error, so an id can only ever name a job.
+- A caller token made only of whitespace is treated as no token, the same as a missing one; it
+  never reaches deAPI, and never falls back to a key in the server's environment.
 - The server's log no longer records the URLs of requests to deAPI: the HTTP client's own
   loggers (`httpx`, `httpcore`) log at WARNING, so the result and media URLs of users' jobs,
   which can carry access tokens, do not reach the log. The server's own log lines are unchanged.

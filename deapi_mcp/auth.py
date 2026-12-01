@@ -25,7 +25,9 @@ def get_current_token() -> str:
         ValueError: If no token is available (not authenticated)
     """
     token = current_deapi_token.get()
-    if not token:
+    # A blank token is no token: it must never reach a client that could fall back to a
+    # key of its own (e.g. DEAPI_API_KEY in the server's environment).
+    if not token or not token.strip():
         raise ValueError(
             "No deAPI token available. "
             "Please authenticate with 'Authorization: Bearer <your-deapi-token>' header."
