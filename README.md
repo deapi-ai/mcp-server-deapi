@@ -22,7 +22,7 @@ Production-ready Model Context Protocol (MCP) server for the [deAPI](https://dea
 ### Audio Tools
 - `audio_transcription` - Transcribe audio files to text using Whisper models
 - `audio_transcription_price` - Calculate transcription cost
-- `audio_transcription_sync` - Fast transcription for short audio clips (currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai)): the text comes back in the same response, with no job to wait for. For voice notes, commands, short clips; for anything longer use the regular transcription, `audio_transcription`. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`
+- `audio_transcription_sync` - Fast transcription for short audio clips (currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai)): the text comes back in the same response, with no job to wait for. For voice notes, commands, short clips; for anything longer use the regular transcription, `audio_transcription`.
 - `audio_transcription_sync_price` - Calculate fast transcription cost (per second of audio)
 - `text_to_audio` - Convert text to natural speech (TTS)
 - `text_to_audio_price` - Calculate TTS cost

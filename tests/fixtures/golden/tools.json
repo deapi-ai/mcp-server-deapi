@@ -492,7 +492,7 @@
    }
   ],
   "result": {
-   "error": "Synchronous transcription is not available for this account. Synchronous transcription is in limited availability; accounts without access get a 404 or a 422 on `model`. Use audio_transcription instead. (API: Not Found)",
+   "error": "Synchronous transcription is not available for this request (HTTP 404 / 422 on `model`). Use audio_transcription instead. (API: Not Found)",
    "success": false
   }
  },

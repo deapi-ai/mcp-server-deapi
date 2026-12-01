@@ -239,14 +239,14 @@ async def test_a_quote_over_the_limit_is_left_to_the_api(api):
     ],
     ids=["404", "422-model"],
 )
-async def test_no_access_says_not_available_for_this_account(api, status, body):
+async def test_no_access_says_not_available_for_this_request(api, status, body):
     api(status, body)
 
     result = await audio_transcription_sync(audio=AUDIO)
 
     assert result["success"] is False
-    assert "not available for this account" in result["error"]
-    assert "limited availability" in result["error"]
+    assert "not available for this request" in result["error"]
+    assert "limited availability" not in result["error"]
     assert "Use audio_transcription" in result["error"]
 
 
@@ -258,13 +258,13 @@ async def test_no_access_says_not_available_for_this_account(api, status, body):
     ],
     ids=["404", "422-model"],
 )
-async def test_price_no_access_says_not_available_for_this_account(api, status, body):
+async def test_price_no_access_says_not_available_for_this_request(api, status, body):
     api(status, body)
 
     result = await audio_transcription_sync_price(duration_seconds=10)
 
     assert result["success"] is False
-    assert "not available for this account" in result["error"]
+    assert "not available for this request" in result["error"]
 
 
 async def test_balance_error_is_passed_through(api):
@@ -310,7 +310,8 @@ async def test_tools_are_registered_and_describe_when_to_pick_sync():
         ]
         assert not any(re.search(r"\d+\s*(s|sec|seconds|MiB|MB)", t) for t in texts), name
     assert "audio_transcription" in sync.description
-    assert "limited availability" in sync.description
+    assert "not available for this request" in sync.description
+    assert "limited availability" not in sync.description
     assert sync.parameters["required"] == ["audio"]
     assert sync.parameters["properties"]["ts_level"]["anyOf"][0]["enum"] == ["segment", "word"]
 

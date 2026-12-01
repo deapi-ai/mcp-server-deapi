@@ -35,6 +35,11 @@ parameter and result changes are listed below.
   which can carry access tokens, do not reach the log. The server's own log lines are unchanged.
 
 ### Changed
+- Synchronous (fast) transcription is now available to all accounts; the limited-availability
+  notes were removed from the README and the `audio_transcription_sync` and
+  `audio_transcription_sync_price` descriptions. A 404 / 422 on `model` is still reported with a
+  pointer to `audio_transcription`, now saying that synchronous transcription is not available
+  for this request rather than for the account.
 - Every tool calls the SDK's typed method for its endpoint (`images.generate`,
   `video.animate`, `audio.synthesize`, `transcription.create`, `web.search`, ... and their
   `*_price` quotes). Unset card-driven parameters (`width`, `height`, `steps`, `frames`, `fps`,
