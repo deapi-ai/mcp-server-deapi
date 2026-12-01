@@ -33,18 +33,14 @@ parameter and result changes are listed below.
 - Job ids are validated before any request: `check_job_status` (and the job poller) accept only a
   plain id (letters, digits, `-`, `_`, as the generation tools return them) and refuse anything
   else, such as `.` or `..`, as an input error, so an id can only ever name a job.
-- A caller token made only of whitespace is treated as no token, the same as a missing one; it
-  never reaches deAPI, and never falls back to a key in the server's environment.
+- A caller token made only of whitespace is treated as no token, the same as a missing one.
 - Text taken from an API error into a tool's error is bounded: the API's message with its field
   errors at most 2000 characters (the SDK's bound), a code or a model name at most 200, cut
   with an ellipsis.
-- The server's log no longer records the URLs of requests to deAPI or the content of responses:
-  the HTTP client's own loggers (`httpx`, `httpcore`), the SSE response's (`sse_starlette`) and
-  the MCP library's SSE transport's log at WARNING, so the result and media URLs of users' jobs
-  (which can carry access tokens) and tool results (such as a created API key's secret) do not
-  reach the log, also with the root logger at DEBUG. This holds also for a deployment that
-  builds the app with `create_app()` and its own logging configuration (a stricter level it sets
-  is kept). The server's own log lines are unchanged.
+- The server's log keeps request URLs and response content out: the HTTP client's loggers
+  (`httpx`, `httpcore`), `sse_starlette` and the MCP library's SSE transport log at WARNING, also
+  when a deployment builds the app with `create_app()` and its own logging configuration (a
+  stricter level it sets is kept). The server's own log lines are unchanged.
 
 ### Changed
 - Synchronous (fast) transcription is now available to all accounts; the limited-availability
