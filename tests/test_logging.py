@@ -68,3 +68,34 @@ def test_quieting_is_idempotent_and_keeps_a_stricter_level(restore_levels):
     quiet_http_client_logs()
     assert logging.getLogger("httpx").level == logging.ERROR
     assert logging.getLogger("httpcore").level == logging.WARNING
+
+
+def test_a_tool_result_never_reaches_a_debug_log(
+    restore_levels, monkeypatch, caplog, app_client, auth_headers
+):
+    """Under root DEBUG, a created key's secret in a tool result is not logged by any library."""
+    from deapi_mcp.config import settings
+    from tests.golden_harness import FakeDeapi, fake_deapi
+
+    secret = "example-secret-of-a-new-key-0123456789"
+    monkeypatch.setattr(settings, "key_management_tools", True)
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(logging.NOTSET)
+    quiet_http_client_logs()
+    caplog.set_level(logging.DEBUG)
+
+    api = FakeDeapi("test-deapi-token-123")
+    api.errors["POST keys"] = [(200, {"data": {"id": 9, "name": "ci", "key": secret}}, {})]
+    with fake_deapi(api.token, fake=api):
+        response = app_client.post(
+            "/mcp",
+            headers={**auth_headers, "MCP-Protocol-Version": "2025-06-18"},
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "create_api_key", "arguments": {"name": "ci"}},
+            },
+        )
+    assert secret in response.text  # the caller gets it, once
+    assert secret not in caplog.text

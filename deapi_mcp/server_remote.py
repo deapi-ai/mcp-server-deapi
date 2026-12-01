@@ -437,21 +437,28 @@ def build_app() -> Starlette:
     return create_app(mcp)
 
 
-# The HTTP client logs every request URL at INFO. Those include the result and media URLs of
-# users' jobs, which can carry access tokens, so its loggers only report warnings.
-QUIET_LOGGERS = ("httpx", "httpcore")
+# Libraries that log what passes through them at INFO or DEBUG: the HTTP client every request
+# URL (the result and media URLs of users' jobs can carry access tokens), the SSE response
+# every chunk it sends (tool results, a created API key's secret), the MCP library's SSE
+# transport every message. Their loggers, and any of their sub-loggers, report warnings only.
+QUIET_LOGGERS = ("httpx", "httpcore", "sse_starlette", "mcp.server.sse")
 
 
 def quiet_http_client_logs() -> None:
-    """Keep the HTTP client's loggers at WARNING or above, whatever the root logging is.
+    """Keep the loggers in QUIET_LOGGERS at WARNING or above, whatever the root logging is.
 
-    Idempotent, and touches only those loggers: a level a deployment set above WARNING is
-    kept, anything lower (or unset) becomes WARNING, so request URLs are not logged.
+    Idempotent, and touches only those loggers and their sub-loggers: a level a deployment set
+    above WARNING is kept, anything lower becomes WARNING, so request URLs and response
+    payloads are not logged.
     """
+    existing = list(logging.Logger.manager.loggerDict)
     for name in QUIET_LOGGERS:
-        log = logging.getLogger(name)
-        if log.level < logging.WARNING:
-            log.setLevel(logging.WARNING)
+        children = [n for n in existing if n.startswith(name + ".")]
+        for logger_name in (name, *children):
+            log = logging.getLogger(logger_name)
+            # A child left unset follows its parent (now WARNING); one set lower is raised.
+            if log.level < logging.WARNING and (logger_name == name or log.level != logging.NOTSET):
+                log.setLevel(logging.WARNING)
     # A /mcp body cut at the size cap is answered with 413; the MCP library's error record
     # (with a traceback) for the body ending early is dropped.
     install_cut_body_log_filter()
