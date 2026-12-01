@@ -8,15 +8,65 @@ from deapi_mcp.request_limit import max_request_bytes
 MB = 1024 * 1024
 
 
-def test_default_follows_the_upload_limit_in_base64(monkeypatch):
-    monkeypatch.setattr(settings, "max_request_mb", None)
-    monkeypatch.setattr(settings, "max_upload_mb", 75)
-    assert max_request_bytes() == 110 * MB  # 75 MB as base64 is 100 MB, plus 10 MB
+def test_default_is_the_mcp_librarys_own_limit():
+    """One setting governs the body: 4 MiB, never above what the MCP library itself takes."""
+    from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE
+
+    assert settings.max_request_mb == 4
+    assert max_request_bytes() == 4 * MB
+    assert max_request_bytes() <= DEFAULT_MAX_REQUEST_BODY_SIZE
 
 
-def test_an_explicit_limit_wins(monkeypatch):
+def test_the_setting_cannot_go_above_the_librarys_limit():
+    from pydantic import ValidationError
+
+    from deapi_mcp.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(max_request_mb=5, _env_file=None)
+    assert Settings(max_request_mb=2, _env_file=None).max_request_mb == 2
+
+
+def test_a_lower_limit_is_applied(monkeypatch):
     monkeypatch.setattr(settings, "max_request_mb", 3)
     assert max_request_bytes() == 3 * MB
+
+
+def _tools_call(size: int) -> bytes:
+    """A tools/call of check_job_status whose job_id makes the body about ``size`` bytes.
+
+    The tool refuses such an id before any request, so nothing leaves the test.
+    """
+    import json
+
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "check_job_status", "arguments": {"job_id": "x"}},
+    }
+    pad = size - len(json.dumps(body))
+    body["params"]["arguments"]["job_id"] = "x" * pad
+    return json.dumps(body).encode()
+
+
+def test_a_5_mib_tools_call_is_refused(app_client, auth_headers):
+    response = app_client.post(
+        "/mcp",
+        headers={**auth_headers, "MCP-Protocol-Version": "2025-06-18"},
+        content=_tools_call(5 * MB),
+    )
+    assert response.status_code == 413
+
+
+def test_a_3_mib_tools_call_passes_the_body_limit(app_client, auth_headers):
+    response = app_client.post(
+        "/mcp",
+        headers={**auth_headers, "MCP-Protocol-Version": "2025-06-18"},
+        content=_tools_call(3 * MB),
+    )
+    assert response.status_code == 200
+    assert "Invalid job_id" in response.text  # the tool answered
 
 
 @pytest.fixture

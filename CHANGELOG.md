@@ -89,10 +89,13 @@ parameter and result changes are listed below.
   `DEAPI_MEDIA_FETCH_MIN_KBPS` (32 kB/s) after its first 5 seconds is stopped. A media URL with
   an internationalised host name is fetched (its name is sent in IDNA form), and any malformed
   media URL is reported as the usual input error.
-- Request bodies on `/mcp` (where media sent inline arrive) are capped at `DEAPI_MAX_REQUEST_MB`
-  (default: `DEAPI_MAX_UPLOAD_MB` in base64 plus 10 MB, 110 MB): a larger declared size is
-  refused with 413 at once, and a body is otherwise counted as it is read and refused as soon as
-  it passes the cap. Nothing is read ahead of authentication.
+- Request bodies on `/mcp` are capped by one setting, `DEAPI_MAX_REQUEST_MB` (MiB, default and
+  maximum 4, the limit the MCP library under this server already applied): a larger declared
+  size is refused with 413 at once, and a body is otherwise counted as it is read and refused as
+  soon as it passes the cap. Nothing is read ahead of authentication. Media sent inline (data
+  URIs, base64) travel in that body, so about 3 MB of media fit in one request, as before;
+  larger files go by URL (up to 10 MB per image, 20 MB per audio file, 50 MB per video, 75 MB
+  per call).
 - Some requests are encoded differently, same fields: `text_to_video`, URL transcriptions,
   `text_to_music` without a reference file and several quotes are sent as JSON; the prompt
   booster and the fast transcription quote as multipart; `image_to_video` reference files as

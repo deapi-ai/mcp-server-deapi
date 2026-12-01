@@ -140,10 +140,14 @@ class Settings(BaseSettings):
         ge=0,
         description="Slowest average download speed of a media fetch, in kB/s (0: no floor)",
     )
-    # Largest request body on the MCP endpoint, in MB (media sent inline as base64 arrive
-    # there). Unset: DEAPI_MAX_UPLOAD_MB in base64 (4/3) plus 10 MB of headroom.
-    max_request_mb: int | None = Field(
-        default=None, ge=1, description="Largest request body on /mcp, in MB; a server limit"
+    # Largest request body on the MCP endpoint, in MiB. Media sent inline (data URIs, base64)
+    # arrive there, so about 3 MB of media fit in one request; larger files go by URL. At most
+    # 4: the MCP library under this server refuses a larger body itself (its own 4 MiB limit).
+    max_request_mb: int = Field(
+        default=4,
+        ge=1,
+        le=4,
+        description="Largest request body on /mcp, in MiB (at most 4); a server limit",
     )
 
     # Creating, changing and deleting API keys from MCP (deapi_mcp/tools/account.py). Off,

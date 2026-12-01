@@ -8,8 +8,6 @@ without its body being read. This is a limit of this server (``DEAPI_MAX_REQUEST
 the API.
 """
 
-import math
-
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -20,10 +18,12 @@ _MB = 1024 * 1024
 
 
 def max_request_bytes() -> int:
-    """``DEAPI_MAX_REQUEST_MB``, or ``DEAPI_MAX_UPLOAD_MB`` in base64 (4/3) plus 10 MB."""
-    if settings.max_request_mb:
-        return settings.max_request_mb * _MB
-    return (math.ceil(settings.max_upload_mb * 4 / 3) + 10) * _MB
+    """``DEAPI_MAX_REQUEST_MB`` in bytes (MiB; default 4, the MCP library's own limit).
+
+    One setting for the whole ``/mcp`` body: this middleware refuses above it, and it is
+    never above the MCP library's own limit, so the library never refuses first.
+    """
+    return settings.max_request_mb * _MB
 
 
 def _too_large() -> JSONResponse:

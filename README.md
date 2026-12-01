@@ -258,6 +258,11 @@ Use audio_transcription with:
 - include_ts: true
 ```
 
+   Media inputs (images, audio, video) are a URL or the file inline as a data URI or base64.
+   Inline media travel in the MCP request itself, which takes at most 4 MiB, so about 3 MB of
+   media per request; send a larger file by URL (this server fetches up to 10 MB per image,
+   20 MB per audio file and 50 MB per video, 75 MB per call in all).
+
    For a short clip, fast transcription (currently up to 60 s; see the
    [deAPI docs](https://docs.deapi.ai)): use `audio_transcription_sync` with the same `audio`,
    and the transcript comes back in the response, with no job to wait for. For voice notes,
@@ -336,13 +341,13 @@ DEAPI_MAX_VIDEO_FETCH_MB=50
 # slowest average speed (kB/s) a fetch may keep after its first 5 s
 DEAPI_MAX_MEDIA_FETCHES_PER_CALLER=4
 DEAPI_MEDIA_FETCH_SLOT_WAIT=10
+DEAPI_MEDIA_FETCH_TIMEOUT=30
+DEAPI_MEDIA_FETCH_MIN_KBPS=32
 # Media fetches at once in the whole process, and the threads resolving media host names
 DEAPI_MAX_MEDIA_FETCHES=64
 DEAPI_MEDIA_DNS_THREADS=32
-DEAPI_MEDIA_FETCH_TIMEOUT=30
-DEAPI_MEDIA_FETCH_MIN_KBPS=32
-# Largest request body on /mcp, in MB (unset: DEAPI_MAX_UPLOAD_MB in base64 plus 10 MB)
-# DEAPI_MAX_REQUEST_MB=110
+# Largest request body on /mcp, in MiB (at most 4): inline base64 media up to about 3 MB
+DEAPI_MAX_REQUEST_MB=4
 DEAPI_MAX_RETRIES=3
 
 # Seconds one tool call waits before returning done=false and the job_id
