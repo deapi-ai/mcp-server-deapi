@@ -485,7 +485,7 @@ wheels = [
 
 [[package]]
 name = "deapi-mcp"
-version = "0.9.1"
+version = "0.10.0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
@@ -516,7 +516,7 @@ dev = [
 requires-dist = [
     { name = "black", marker = "extra == 'dev'", specifier = ">=24.0.0" },
     { name = "cryptography", specifier = ">=42.0.0" },
-    { name = "deapi-sdk", specifier = ">=0.6.1,<0.8" },
+    { name = "deapi-sdk", specifier = ">=0.8,<0.9" },
     { name = "fakeredis", extras = ["lua"], marker = "extra == 'dev'", specifier = ">=2.26" },
     { name = "fastmcp", specifier = ">=4.0.4,<5" },
     { name = "httpx", specifier = ">=0.27.0" },
@@ -537,15 +537,15 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "deapi-sdk"
-version = "0.7.0"
+version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/80/d0/5642139850821f75417e995e1d755149c344039d7163f8e85ebf1dee06da/deapi_sdk-0.7.0.tar.gz", hash = "sha256:c7ff6c221616956faa8f962002cccd74ed8cb00f4b0066715810901a000cc3f0", size = 172649, upload-time = "2026-11-30T19:59:11.936Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1c/28/62fb9a352de10341969773e4d265d2eb6d985f5a04f27e4c23380cd74a27/deapi_sdk-0.8.0.tar.gz", hash = "sha256:83f474a422742e244658e1ac4fb58626dc320fce0b527e99c464a07e20cf7730", size = 214617, upload-time = "2026-12-01T12:57:42.569Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/83/5d/74dc01639a86d86da334960ea56e877301e2f780480f797bf3570c9fe50b/deapi_sdk-0.7.0-py3-none-any.whl", hash = "sha256:3e4fd933aaedb430289c58f1a3f2fc99fc43b9bad8cd1c8eb82ce13388da4064", size = 100167, upload-time = "2026-11-30T19:59:10.379Z" },
+    { url = "https://files.pythonhosted.org/packages/20/8d/e182b64b7dd56a952ce72e3c4cb5f77f4b64c5dfc1b2d4afe49f172854fa/deapi_sdk-0.8.0-py3-none-any.whl", hash = "sha256:69d4296f421605e05001ec89b72a4b94cb4a50638224e8b302b0564ddc4baecb", size = 113976, upload-time = "2026-12-01T12:57:41.279Z" },
 ]
 
 [[package]]
