@@ -67,8 +67,13 @@ WRITE_MAX_RETRIES = 1
 # One model catalogue cache for the process: each account's catalogue (keyed by an HMAC
 # of its key) is fetched once and shared by every tool call of that account, for card
 # defaults and for the model list in the tool descriptions. A failed fetch is retried
-# after five minutes, serving the previous catalogue meanwhile.
-CARDS = ModelCardCache(ttl=settings.model_cache_ttl, retry_cooldown=300.0)
+# after five minutes, serving the previous catalogue meanwhile. One catalogue takes about
+# 0.2 MiB, so the most recently used MODEL_CACHE_ACCOUNTS accounts keep about 60 MiB per
+# process at most; a less recent account's catalogue is fetched again when needed.
+MODEL_CACHE_ACCOUNTS = 256
+CARDS = ModelCardCache(
+    ttl=settings.model_cache_ttl, retry_cooldown=300.0, max_entries=MODEL_CACHE_ACCOUNTS
+)
 
 # Multipart uploads in either shape httpx accepts: a mapping of field name to
 # (filename, content, mime type), or a sequence of (field name, that tuple) pairs,

@@ -156,3 +156,8 @@ async def test_one_calls_cards_are_not_seen_by_another_call(api):
     assert await asyncio.create_task(call_a()) is not None
     # This task never loaded a card, so it reads none, whatever another call loaded.
     assert get_cached_model("PrivateA") is None
+
+
+def test_the_cache_keeps_a_bounded_number_of_accounts():
+    """About 0.2 MiB per catalogue: 256 accounts bound the cache to tens of MiB per process."""
+    assert deapi_client.CARDS.max_entries == deapi_client.MODEL_CACHE_ACCOUNTS == 256

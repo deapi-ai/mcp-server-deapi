@@ -54,8 +54,8 @@ parameter and result changes are listed below.
   `scale`) are filled by the SDK from the model card, for a job and its quote alike. Nothing is
   guessed when the card is silent: the quotes no longer send a fixed 512x512, 4 steps or
   guidance 0, and speech no longer falls back to en-us / mp3 / 1.0 / 24000.
-- One model catalogue cache for the process (the SDK's `ModelCardCache`, per account, TTL
-  `DEAPI_MODEL_CACHE_TTL`): card defaults, tool descriptions and `get_available_models` share it,
+- One model catalogue cache for the process (the SDK's `ModelCardCache`, per account, the 256
+  most recently used accounts, TTL `DEAPI_MODEL_CACHE_TTL`): card defaults, tool descriptions and `get_available_models` share it,
   so a tool call fetches the catalogue at most once, and not at all while it is fresh.
 - Refusals are worded from the SDK's typed errors (401, 403 by reason, 410 retired model, 422
   with every field error, 429), in one place.
