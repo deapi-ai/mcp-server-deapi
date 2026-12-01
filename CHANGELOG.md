@@ -37,7 +37,9 @@ parameter and result changes are listed below.
   never reaches deAPI, and never falls back to a key in the server's environment.
 - The server's log no longer records the URLs of requests to deAPI: the HTTP client's own
   loggers (`httpx`, `httpcore`) log at WARNING, so the result and media URLs of users' jobs,
-  which can carry access tokens, do not reach the log. The server's own log lines are unchanged.
+  which can carry access tokens, do not reach the log. This holds also for a deployment that
+  builds the app with `create_app()` and its own logging configuration (a stricter level it sets
+  is kept). The server's own log lines are unchanged.
 
 ### Changed
 - Synchronous (fast) transcription is now available to all accounts; the limited-availability

@@ -263,6 +263,8 @@ def create_app(
     """
     server = server if server is not None else mcp
     logger = logging.getLogger(__name__)
+    # Also for a deployment that builds the app itself with its own logging configuration
+    quiet_http_client_logs()
 
     # Get configuration from environment
     host = os.getenv("MCP_HOST", "0.0.0.0")
@@ -436,13 +438,24 @@ def build_app() -> Starlette:
 QUIET_LOGGERS = ("httpx", "httpcore")
 
 
+def quiet_http_client_logs() -> None:
+    """Keep the HTTP client's loggers at WARNING or above, whatever the root logging is.
+
+    Idempotent, and touches only those loggers: a level a deployment set above WARNING is
+    kept, anything lower (or unset) becomes WARNING, so request URLs are not logged.
+    """
+    for name in QUIET_LOGGERS:
+        log = logging.getLogger(name)
+        if log.level < logging.WARNING:
+            log.setLevel(logging.WARNING)
+
+
 def configure_logging() -> None:
     """The server's log: INFO for its own lines, WARNING for the HTTP client's."""
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
     )
-    for name in QUIET_LOGGERS:
-        logging.getLogger(name).setLevel(logging.WARNING)
+    quiet_http_client_logs()
 
 
 def main() -> None:
