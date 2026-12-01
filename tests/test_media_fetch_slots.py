@@ -294,3 +294,28 @@ async def test_stuck_media_lookups_leave_the_servers_own_lookups_alone(
     for task in stuck:
         task.cancel()
     await asyncio.gather(*stuck, return_exceptions=True)
+
+
+async def test_one_caller_runs_one_lookup_at_a_time(monkeypatch, blocking_resolver):
+    """Several fetches of one key hold at most one lookup thread; another key still resolves."""
+    gate, calls = blocking_resolver
+    monkeypatch.setattr(settings, "max_media_fetches_per_caller", 4)
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 0.3)
+    fetches = [
+        asyncio.create_task(as_caller("key-a", fetch_image_from_url(f"https://a{i}.stuck/")))
+        for i in range(3)
+    ]
+    await asyncio.sleep(0.1)
+    assert calls == ["a0.stuck"]  # one lookup thread for key-a, the others wait
+
+    other = asyncio.create_task(as_caller("key-b", fetch_image_from_url("https://b.stuck/")))
+    await asyncio.sleep(0.1)
+    assert calls == ["a0.stuck", "b.stuck"]  # key-b gets a thread of its own
+
+    # key-a's waiting fetches give up after the bounded wait, with the per-key error
+    results = await asyncio.gather(*fetches[1:], return_exceptions=True)
+    assert all(isinstance(r, InputError) and "Too many media downloads" in str(r) for r in results)
+    gate.set()
+    for task in (fetches[0], other):
+        task.cancel()
+    await asyncio.gather(fetches[0], other, return_exceptions=True)

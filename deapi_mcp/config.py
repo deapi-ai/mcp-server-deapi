@@ -123,7 +123,7 @@ class Settings(BaseSettings):
     # Threads that resolve the host names of media URLs. A pool of their own, so a slow name
     # server holds up only media fetches, never the server's other lookups.
     media_dns_threads: int = Field(
-        default=16, ge=1, description="Threads resolving media URL host names; a server limit"
+        default=32, ge=1, description="Threads resolving media URL host names; a server limit"
     )
     media_fetch_slot_wait: float = Field(
         default=10.0,

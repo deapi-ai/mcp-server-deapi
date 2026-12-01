@@ -81,9 +81,10 @@ parameter and result changes are listed below.
   (4) media fetches at once; another waits at most `DEAPI_MEDIA_FETCH_SLOT_WAIT` (10 s) for a slot
   and is then refused with "try again shortly", so no caller can hold up another's. The whole
   process runs at most `DEAPI_MAX_MEDIA_FETCHES` (64) at once, with the same bounded wait. Media
-  host names are resolved on a thread pool of their own (`DEAPI_MEDIA_DNS_THREADS`, 16), so a
-  slow name server holds up only media fetches, and a lookup still running after its fetch was
-  stopped keeps its caller's slot until it returns. One fetch
+  host names are resolved on a thread pool of their own (`DEAPI_MEDIA_DNS_THREADS`, 32), so a
+  slow name server holds up only media fetches. Each caller has at most one lookup running at a
+  time, and a lookup still running after its fetch was stopped keeps its caller's slot and
+  lookup until it returns. One fetch
   takes at most `DEAPI_MEDIA_FETCH_TIMEOUT` (30 s), and one whose average speed stays below
   `DEAPI_MEDIA_FETCH_MIN_KBPS` (32 kB/s) after its first 5 seconds is stopped. A media URL with
   an internationalised host name is fetched (its name is sent in IDNA form), and any malformed

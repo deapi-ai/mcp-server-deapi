@@ -412,11 +412,17 @@ MAX_TRACKED_CALLERS = 1024  # idle callers' slots kept (least recently used drop
 TOO_MANY_FETCHES = "Too many media downloads are in progress for this API key; try again shortly."
 
 
+# Host lookups one caller may have running at once on the media lookup threads.
+LOOKUPS_PER_CALLER = 1
+
+
 class _CallerSlot:
-    __slots__ = ("semaphore", "users")
+    __slots__ = ("semaphore", "lookups", "users")
 
     def __init__(self, limit: int) -> None:
         self.semaphore = asyncio.Semaphore(limit)
+        # A lookup holds this until its thread returns, also after its fetch was stopped.
+        self.lookups = asyncio.Semaphore(LOOKUPS_PER_CALLER)
         self.users = 0  # fetches holding or waiting for a slot
 
 
@@ -549,7 +555,7 @@ class _FetchLease:
         self.caller = caller
         self.process = process
         self.lookups: List[concurrent.futures.Future[Any]] = []
-        self.waiting_for_lookup = False
+        self.waiting_for_lookup: Optional[str] = None  # the error a stop while waiting means
 
     def _give_back(self) -> None:
         self.process.release()
@@ -577,16 +583,35 @@ class _FetchLease:
     async def lookup(self, host: str, port: int) -> List[Any]:
         """``getaddrinfo`` on the media lookup pool, waiting bounded for a free thread."""
         loop = asyncio.get_running_loop()
+        mine = self.caller.lookups
         threads = _loop_semaphore(_lookup_slots, settings.media_dns_threads)
-        # While this waits, a stop by the fetch's deadline reads as "busy", not as a bad URL.
-        self.waiting_for_lookup = True
-        await _acquire(threads, MEDIA_BUSY)
-        self.waiting_for_lookup = False
-        future = _media_lookup_pool().submit(
-            _getaddrinfo, host, port, 0, socket.SOCK_STREAM, socket.IPPROTO_TCP
-        )
-        # The thread is free again when the lookup returns, whatever became of this fetch.
-        future.add_done_callback(lambda _: _call_on_loop(loop, threads.release))
+        # While these wait, a stop by the fetch's deadline means busy, not a bad URL: first
+        # this caller's one lookup at a time, then a free thread of the pool.
+        self.waiting_for_lookup = TOO_MANY_FETCHES
+        await _acquire(mine, TOO_MANY_FETCHES)
+        self.waiting_for_lookup = MEDIA_BUSY
+        try:
+            await _acquire(threads, MEDIA_BUSY)
+        except BaseException:
+            mine.release()
+            raise
+        self.waiting_for_lookup = None
+        try:
+            future = _media_lookup_pool().submit(
+                _getaddrinfo, host, port, 0, socket.SOCK_STREAM, socket.IPPROTO_TCP
+            )
+        except BaseException:
+            threads.release()
+            mine.release()
+            raise
+
+        def returned(_: Any) -> None:
+            # The thread and the caller's lookup are free when the lookup returns, whatever
+            # became of this fetch meanwhile.
+            threads.release()
+            mine.release()
+
+        future.add_done_callback(lambda f: _call_on_loop(loop, lambda: returned(f)))
         self.lookups.append(future)
         infos: List[Any] = await asyncio.wrap_future(future)
         return infos
@@ -622,8 +647,9 @@ async def _fetch_media(url: str, kind: str, timeout: float) -> Tuple[bytes, str]
         )
     except InputError:
         if lease.waiting_for_lookup:
-            # Stopped while every lookup thread was busy: the server is busy, not the URL bad.
-            raise InputError(MEDIA_BUSY)
+            # Stopped while waiting for a lookup: busy (this caller's, or the server's), not a
+            # bad URL.
+            raise InputError(lease.waiting_for_lookup)
         raise
     finally:
         lease.release()
