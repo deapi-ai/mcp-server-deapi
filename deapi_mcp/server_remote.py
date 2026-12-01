@@ -415,7 +415,8 @@ def create_app(
     starlette_app.add_middleware(InvalidTokenDescriptionMiddleware)
     starlette_app.add_middleware(OAuthCorsMiddleware)
     starlette_app.add_middleware(ApiKeyHeaderMiddleware)
-    # Outermost of all: an oversized body on /mcp is refused before anything reads it.
+    # Outermost of all: a body on /mcp declared over the cap is refused at once, any other
+    # is counted as it is read (nothing is read ahead of authentication).
     starlette_app.add_middleware(RequestBodyLimitMiddleware)
 
     logger.info(f"MCP endpoint: http://{host}:{port}/mcp")

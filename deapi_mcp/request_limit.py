@@ -1,14 +1,14 @@
 """A size cap on request bodies of the MCP endpoint.
 
-Media sent inline (data URIs, base64) arrive in the JSON-RPC body of ``/mcp``, so its
-size is bounded before the body is parsed: a declared ``Content-Length`` above the cap is
-refused at once, and a body without one is counted while it streams in, never buffered past
-the cap. Either way the answer is 413. This is a limit of this server (``DEAPI_MAX_REQUEST_MB``),
-not of the API.
+Media sent inline (data URIs, base64) arrive in the JSON-RPC body of ``/mcp``, so its size is
+bounded: a declared ``Content-Length`` above the cap is refused with 413 at once, and otherwise
+the body is counted as the app reads it, and reading stops with 413 as soon as it passes the
+cap. Nothing is read ahead of the app, so a request that authentication refuses is answered
+without its body being read. This is a limit of this server (``DEAPI_MAX_REQUEST_MB``), not of
+the API.
 """
 
 import math
-from typing import List
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -61,30 +61,37 @@ class RequestBodyLimitMiddleware:
                 await _too_large()(scope, receive, send)
                 return
 
-        # Read the body here, counting, so an unannounced or understated body stops at the cap.
-        chunks: List[bytes] = []
-        size = 0
-        while True:
+        # Count the body as the app reads it: nothing is read ahead, so authentication (and
+        # anything else that answers without the body) still refuses before any of it arrives.
+        received = 0
+        started = False
+        stopped = False
+
+        async def counting_receive() -> Message:
+            nonlocal received, stopped, started
             message = await receive()
-            if message["type"] == "http.disconnect":
-                return
-            body = message.get("body", b"")
-            size += len(body)
-            if size > limit:
-                await _too_large()(scope, receive, send)
-                return
-            chunks.append(body)
-            if not message.get("more_body", False):
-                break
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    stopped = True
+                    if not started:
+                        started = True
+                        await _too_large()(scope, receive, send)
+                    # The app sees the client gone and stops reading.
+                    return {"type": "http.disconnect"}
+            return message
 
-        buffered = b"".join(chunks)
-        replayed = False
+        async def guarded_send(message: Message) -> None:
+            nonlocal started
+            if stopped:
+                return  # the 413 has been sent; nothing of the app's own answer follows
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
 
-        async def replay() -> Message:
-            nonlocal replayed
-            if not replayed:
-                replayed = True
-                return {"type": "http.request", "body": buffered, "more_body": False}
-            return await receive()  # later messages (a disconnect) come from the client
-
-        await self.app(scope, replay, send)
+        try:
+            await self.app(scope, counting_receive, guarded_send)
+        except Exception:
+            if not stopped:
+                raise
+            # The app gave up on a body cut short; the 413 has been sent.

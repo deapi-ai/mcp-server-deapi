@@ -53,3 +53,41 @@ def test_a_body_within_the_limit_reaches_the_server(app_client, auth_headers, on
 def test_other_routes_are_not_limited_here(app_client, one_mb):
     response = app_client.post("/token", content=b"x" * (MB + 1))
     assert response.status_code != 413
+
+
+async def test_an_unauthenticated_request_is_refused_without_reading_its_body(app_client, one_mb):
+    """Authentication answers first: the body (declared within the cap) is never pulled."""
+    pulled = []
+
+    async def receive():
+        pulled.append(1)
+        return {"type": "http.request", "body": b"x" * 1024, "more_body": True}
+
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/mcp",
+        "raw_path": b"/mcp",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"mcp.test"),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(MB // 2).encode()),
+        ],
+        "client": ("127.0.0.1", 1234),
+        "server": ("mcp.test", 80),
+    }
+    await app_client.app(scope, receive, send)
+
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    assert start["status"] == 401
+    assert pulled == []
