@@ -6,10 +6,11 @@ the stock ``build_app`` passes nothing.
 """
 
 import asyncio
+import inspect
 import logging
 import os
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Callable
 
 import uvicorn
 from fastmcp import FastMCP
@@ -88,11 +89,21 @@ mcp = FastMCP(
 )
 
 
-def _reader(server: FastMCP, fn, title: str) -> None:
-    """Register a tool that only reads: price quotes, the balance, the model list, a job's status.
+def _open_world(fn: Callable[..., Any]) -> bool:
+    """Whether a tool reaches past the user's deAPI account: the open web or any URL.
 
-    It calls the deAPI API (open world) but neither starts a job nor charges the balance.
+    True for web search and for every tool that takes a URL, either a file or page the API
+    fetches (`audio_url`, `video_url`, `urls`) or a `webhook_url` it posts the result to.
+    Tools confined to the account, its jobs and deAPI's model catalogue are a closed world.
     """
+    if fn is web_search:
+        return True
+    return any("url" in name for name in inspect.signature(fn).parameters)
+
+
+def _reader(server: FastMCP, fn: Callable[..., Any], title: str) -> None:
+    """Register a tool that only reads: a price quote, the balance, the model list, a job's
+    status or the account. It neither starts a job nor charges the balance."""
     server.tool(
         title=title,
         annotations=ToolAnnotations(
@@ -100,12 +111,12 @@ def _reader(server: FastMCP, fn, title: str) -> None:
             read_only_hint=True,
             destructive_hint=False,
             idempotent_hint=True,
-            open_world_hint=True,
+            open_world_hint=_open_world(fn),
         ),
     )(fn)
 
 
-def _job(server: FastMCP, fn, title: str) -> None:
+def _job(server: FastMCP, fn: Callable[..., Any], title: str) -> None:
     """Register a tool that runs inference: it starts a job and charges the account balance.
 
     Not read-only, because each call spends money and creates a new result; not destructive,
@@ -119,9 +130,23 @@ def _job(server: FastMCP, fn, title: str) -> None:
             read_only_hint=False,
             destructive_hint=False,
             idempotent_hint=False,
-            open_world_hint=True,
+            open_world_hint=_open_world(fn),
         ),
     )(fn)
+
+
+# Titles of the account and API key tools, by function name.
+_ACCOUNT_TITLES = {
+    "get_account": "Show account",
+    "get_account_usage": "Show account usage",
+    "list_payments": "List balance top-ups",
+    "list_api_keys": "List API keys",
+    "get_api_key": "Show API key",
+    "get_api_key_usage": "Show API key usage",
+    "create_api_key": "Create API key",
+    "update_api_key": "Update API key",
+    "delete_api_key": "Delete API key",
+}
 
 
 def register_core_tools(server: FastMCP) -> None:
@@ -187,22 +212,21 @@ def register_core_tools(server: FastMCP) -> None:
     # destructive when DEAPI_KEY_MANAGEMENT_TOOLS is on (clients then ask the user first);
     # off, they only return the dashboard link, so they are marked read-only.
     for reader in ACCOUNT_READ_TOOLS:
-        server.tool(
-            annotations=ToolAnnotations(
-                read_only_hint=True, destructive_hint=False, open_world_hint=True
-            )
-        )(reader)
+        _reader(server, reader, _ACCOUNT_TITLES[reader.__name__])
     from .config import settings as deapi_settings
 
     managing = deapi_settings.key_management_tools
     for manager in ACCOUNT_MANAGEMENT_TOOLS:
+        title = _ACCOUNT_TITLES[manager.__name__]
         server.tool(
+            title=title,
             annotations=ToolAnnotations(
+                title=title,
                 read_only_hint=not managing,
                 destructive_hint=managing,
                 idempotent_hint=manager is not create_api_key,
-                open_world_hint=True,
-            )
+                open_world_hint=False,
+            ),
         )(manager)
 
 

@@ -183,25 +183,37 @@ def test_date_and_id_parameters_are_validated_in_the_schema():
 
 
 def test_every_tool_has_a_title_and_explicit_hints():
-    """Directories (ChatGPT, Claude, Glama) require a title and explicit hints on every tool."""
+    """Every tool states its title and all four hints explicitly, so no client falls back to
+    the protocol's defaults."""
     tools = _tools()
     assert len(tools) == 54
+    account = {
+        "get_account",
+        "get_account_usage",
+        "list_payments",
+        "list_api_keys",
+        "get_api_key",
+        "get_api_key_usage",
+    }
+    keys = {"create_api_key", "update_api_key", "delete_api_key"}
+    lookups = {"get_balance", "get_available_models", "check_job_status"}
     for name, tool in tools.items():
         hints = tool.annotations
         assert hints is not None, name
-        assert hints.read_only_hint is not None, name
-        assert hints.destructive_hint is not None, name
-        assert hints.open_world_hint is True, name
+        assert tool.title and hints.title == tool.title, name
         assert len(name) <= 64, name
-    core = {n: t for n, t in tools.items() if t.annotations.title}
-    assert len(core) == 45
-    for name, tool in core.items():
-        assert tool.title == tool.annotations.title, name
-        # price quotes and lookups read; everything else runs a billed job
-        reads = name.endswith("_price") or name in {
-            "get_balance",
-            "get_available_models",
-            "check_job_status",
-        }
-        assert tool.annotations.read_only_hint is reads, name
-        assert tool.annotations.destructive_hint is False, name
+        for hint in ("read_only_hint", "destructive_hint", "idempotent_hint", "open_world_hint"):
+            assert isinstance(getattr(hints, hint), bool), (name, hint)
+        # open world: the web, or any URL the API fetches or posts a webhook to
+        takes_url = any("url" in p for p in tool.parameters.get("properties", {}))
+        assert hints.open_world_hint is (name == "web_search" or takes_url), name
+        if name in keys:
+            continue
+        # price quotes, lookups and account reads read; everything else runs a billed job
+        reads = name.endswith("_price") or name in lookups | account
+        assert hints.read_only_hint is reads, name
+        assert hints.idempotent_hint is reads, name
+        assert hints.destructive_hint is False, name
+    assert tools["text_to_image"].annotations.open_world_hint is True  # webhook_url
+    assert tools["text_to_image_price"].annotations.open_world_hint is False
+    assert tools["video_url_transcription_price"].annotations.open_world_hint is True
