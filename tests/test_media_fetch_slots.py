@@ -319,3 +319,73 @@ async def test_one_caller_runs_one_lookup_at_a_time(monkeypatch, blocking_resolv
     for task in (fetches[0], other):
         task.cancel()
     await asyncio.gather(fetches[0], other, return_exceptions=True)
+
+
+# --- the process-wide memory budget ----------------------------------------------------------
+
+
+async def test_a_full_budget_gives_the_busy_error_after_the_wait(monkeypatch, held):
+    # 20 MB for the process: two 10 MB image fetches fill it
+    monkeypatch.setattr(settings, "media_fetch_budget_mb", 20)
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 0.1)
+    hold = "https://media.example.com/hold"
+    busy = [
+        asyncio.create_task(as_caller(f"key-{i}", fetch_image_from_url(hold))) for i in range(2)
+    ]
+    await asyncio.sleep(0.01)
+    started = time.monotonic()
+    with pytest.raises(InputError, match="busy with media downloads"):
+        await as_caller("key-other", fetch_image_from_url("https://media.example.com/ok"))
+    assert time.monotonic() - started < 1.0
+    held.set()
+    await asyncio.gather(*busy)
+    # given back when those finished
+    await as_caller("key-other", fetch_image_from_url("https://media.example.com/ok"))
+
+
+async def test_the_budget_comes_back_after_an_error_and_a_cancel(monkeypatch, held):
+    monkeypatch.setattr(settings, "media_fetch_budget_mb", 10)
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 0.1)
+
+    async def failing(url, *, max_bytes, timeout, **kwargs):
+        raise InputError("refused")
+
+    real = u.safe_fetch
+    monkeypatch.setattr(u, "safe_fetch", failing)
+    with pytest.raises(InputError, match="refused"):
+        await as_caller("key-a", fetch_image_from_url("https://media.example.com/x"))
+    monkeypatch.setattr(u, "safe_fetch", real)  # back to the held fake
+
+    cancelled = asyncio.create_task(
+        as_caller("key-a", fetch_image_from_url("https://media.example.com/hold"))
+    )
+    await asyncio.sleep(0.01)
+    cancelled.cancel()
+    await asyncio.gather(cancelled, return_exceptions=True)
+
+    # the whole 10 MB is free again: another image fetch runs
+    content, _ = await as_caller("key-b", fetch_image_from_url("https://media.example.com/ok"))
+    assert content == b"x"
+
+
+async def test_a_waiting_reservation_is_served_when_memory_comes_back(monkeypatch, held):
+    monkeypatch.setattr(settings, "media_fetch_budget_mb", 10)
+    monkeypatch.setattr(settings, "media_fetch_slot_wait", 2.0)
+    first = asyncio.create_task(
+        as_caller("key-a", fetch_image_from_url("https://media.example.com/hold"))
+    )
+    await asyncio.sleep(0.01)
+    second = asyncio.create_task(
+        as_caller("key-b", fetch_image_from_url("https://media.example.com/ok"))
+    )
+    await asyncio.sleep(0.05)
+    assert not second.done()  # waiting for the budget
+    held.set()
+    await first
+    assert (await second)[0] == b"x"
+
+
+def test_a_cap_above_the_budget_is_clamped_to_it(monkeypatch):
+    monkeypatch.setattr(settings, "media_fetch_budget_mb", 30)
+    assert u.media_fetch_cap("video") == 30 * 1024 * 1024
+    assert u.media_fetch_cap("image") == 10 * 1024 * 1024

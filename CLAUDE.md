@@ -143,8 +143,10 @@ DEAPI_MAX_MEDIA_FETCHES_PER_CALLER=4
 DEAPI_MEDIA_FETCH_SLOT_WAIT=10
 DEAPI_MEDIA_FETCH_TIMEOUT=30
 DEAPI_MEDIA_FETCH_MIN_KBPS=32
-# Media fetches at once in the whole process, and the threads resolving media host names
+# Media fetches at once in the whole process, the memory (MB) they may reserve together, and
+# the threads resolving media host names
 DEAPI_MAX_MEDIA_FETCHES=64
+DEAPI_MEDIA_FETCH_BUDGET_MB=512
 DEAPI_MEDIA_DNS_THREADS=32
 # Largest request body on /mcp, in MiB (at most 4): inline base64 media up to about 3 MB
 DEAPI_MAX_REQUEST_MB=4

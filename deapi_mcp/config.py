@@ -120,6 +120,13 @@ class Settings(BaseSettings):
     max_media_fetches: int = Field(
         default=64, ge=1, description="Media URLs fetched at once per process; a server limit"
     )
+    # Memory media fetches may hold at once in the whole process, in MB: each fetch reserves its
+    # type's cap (above) before it starts and gives it back when it ends.
+    media_fetch_budget_mb: int = Field(
+        default=512,
+        ge=1,
+        description="Memory all media fetches of the process may reserve at once, in MB; a server limit",
+    )
     # Threads that resolve the host names of media URLs. A pool of their own, so a slow name
     # server holds up only media fetches, never the server's other lookups.
     media_dns_threads: int = Field(

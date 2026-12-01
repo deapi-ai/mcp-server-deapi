@@ -13,7 +13,7 @@ import secrets
 import socket
 import threading
 import weakref
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple, cast
 from urllib.parse import urljoin, urlsplit
 
@@ -393,16 +393,18 @@ _MB = 1024 * 1024
 def media_fetch_cap(kind: str) -> int:
     """The most one fetched media file of ``kind`` (image, audio, video) may take, in bytes.
 
-    ``DEAPI_MAX_{IMAGE,AUDIO,VIDEO}_FETCH_MB``, never above ``DEAPI_MAX_UPLOAD_MB``. Memory
-    guards of this server, which reads a fetched file whole before uploading it; the API's
-    own file size limits are separate and answered by the API.
+    ``DEAPI_MAX_{IMAGE,AUDIO,VIDEO}_FETCH_MB``, never above ``DEAPI_MAX_UPLOAD_MB`` nor the
+    whole ``DEAPI_MEDIA_FETCH_BUDGET_MB`` (a cap above the budget is clamped to it, so one
+    fetch can always run alone). Memory guards of this server, which reads a fetched file
+    whole before uploading it; the API's own file size limits are separate and answered by
+    the API.
     """
     per_type = {
         "image": settings.max_image_fetch_mb,
         "audio": settings.max_audio_fetch_mb,
         "video": settings.max_video_fetch_mb,
     }[kind]
-    return min(per_type * _MB, max_upload_bytes())
+    return min(per_type * _MB, max_upload_bytes(), settings.media_fetch_budget_mb * _MB)
 
 
 # Media fetches of one caller: how many at once, how long to wait for a slot, how long one
@@ -520,6 +522,7 @@ def reset_media_fetch_state() -> None:
     _caller_slots.clear()
     _process_slots.clear()
     _lookup_slots.clear()
+    _budgets.clear()
     with _lookup_pool_lock:
         if _lookup_pool is not None:
             _lookup_pool.shutdown(wait=False, cancel_futures=True)
@@ -542,22 +545,91 @@ async def _acquire(semaphore: asyncio.Semaphore, busy: str) -> None:
         raise InputError(busy)
 
 
+class _ByteBudget:
+    """Memory the media fetches of the process may reserve at once (``DEAPI_MEDIA_FETCH_BUDGET_MB``).
+
+    A fetch reserves its type's cap before it starts; reservations are served in order, so a
+    large one is not passed over for ever by small ones. Belongs to one event loop.
+    """
+
+    def __init__(self, total: int) -> None:
+        self.total = total
+        self.free = total
+        self._waiting: "deque[Tuple[int, asyncio.Future[None]]]" = deque()
+
+    async def reserve(self, size: int) -> None:
+        if not self._waiting and self.free >= size:
+            self.free -= size
+            return
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        entry = (size, future)
+        self._waiting.append(entry)
+        try:
+            await future
+        except BaseException:
+            if future.done() and not future.cancelled():
+                self.release(size)  # granted just as the wait was given up
+            else:
+                self._waiting.remove(entry)
+                self._grant()
+            raise
+
+    def release(self, size: int) -> None:
+        self.free += size
+        self._grant()
+
+    def _grant(self) -> None:
+        while self._waiting and self.free >= self._waiting[0][0]:
+            size, future = self._waiting.popleft()
+            if future.done():
+                continue
+            self.free -= size
+            future.set_result(None)
+
+
+_budgets: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _ByteBudget]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _fetch_budget() -> _ByteBudget:
+    loop = asyncio.get_running_loop()
+    budget = _budgets.get(loop)
+    if budget is None:
+        budget = _ByteBudget(settings.media_fetch_budget_mb * _MB)
+        _budgets[loop] = budget
+    return budget
+
+
+async def _reserve(budget: _ByteBudget, size: int) -> None:
+    try:
+        async with asyncio.timeout(settings.media_fetch_slot_wait):
+            await budget.reserve(size)
+    except TimeoutError:
+        raise InputError(MEDIA_BUSY)
+
+
 class _FetchLease:
-    """The slots one media fetch holds: its caller's and the process's.
+    """What one media fetch holds: its caller's slot, a process slot and its memory budget.
 
     Given back when the fetch ends, or, if a host lookup it started is still running in
     its thread (the fetch was stopped meanwhile), when that thread returns: a caller can
     never have more lookups running than slots.
     """
 
-    def __init__(self, caller: _CallerSlot, process: asyncio.Semaphore) -> None:
+    def __init__(
+        self, caller: _CallerSlot, process: asyncio.Semaphore, budget: _ByteBudget, reserved: int
+    ) -> None:
         self.loop = asyncio.get_running_loop()
         self.caller = caller
         self.process = process
+        self.budget = budget
+        self.reserved = reserved
         self.lookups: List[concurrent.futures.Future[Any]] = []
         self.waiting_for_lookup: Optional[str] = None  # the error a stop while waiting means
 
     def _give_back(self) -> None:
+        self.budget.release(self.reserved)
         self.process.release()
         self.caller.semaphore.release()
         self.caller.users -= 1
@@ -633,12 +705,22 @@ async def _fetch_media(url: str, kind: str, timeout: float) -> Tuple[bytes, str]
         caller.semaphore.release()
         caller.users -= 1
         raise
-    lease = _FetchLease(caller, process)
+    # The memory this fetch may take, reserved from the process's budget before it starts
+    budget = _fetch_budget()
+    cap = media_fetch_cap(kind)
+    try:
+        await _reserve(budget, cap)
+    except BaseException:
+        process.release()
+        caller.semaphore.release()
+        caller.users -= 1
+        raise
+    lease = _FetchLease(caller, process, budget, cap)
     try:
         floor = settings.media_fetch_min_kbps * 1024
         return await safe_fetch(
             url,
-            max_bytes=media_fetch_cap(kind),
+            max_bytes=cap,
             timeout=timeout,
             total_timeout=settings.media_fetch_timeout,
             min_bytes_per_second=floor or None,

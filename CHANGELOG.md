@@ -38,9 +38,11 @@ parameter and result changes are listed below.
 - Text taken from an API error into a tool's error is bounded: the API's message with its field
   errors at most 2000 characters (the SDK's bound), a code or a model name at most 200, cut
   with an ellipsis.
-- The server's log no longer records the URLs of requests to deAPI: the HTTP client's own
-  loggers (`httpx`, `httpcore`) log at WARNING, so the result and media URLs of users' jobs,
-  which can carry access tokens, do not reach the log. This holds also for a deployment that
+- The server's log no longer records the URLs of requests to deAPI or the content of responses:
+  the HTTP client's own loggers (`httpx`, `httpcore`), the SSE response's (`sse_starlette`) and
+  the MCP library's SSE transport's log at WARNING, so the result and media URLs of users' jobs
+  (which can carry access tokens) and tool results (such as a created API key's secret) do not
+  reach the log, also with the root logger at DEBUG. This holds also for a deployment that
   builds the app with `create_app()` and its own logging configuration (a stricter level it sets
   is kept). The server's own log lines are unchanged.
 
@@ -80,7 +82,9 @@ parameter and result changes are listed below.
   `DEAPI_MAX_UPLOAD_MB`. Each caller (API key) runs at most `DEAPI_MAX_MEDIA_FETCHES_PER_CALLER`
   (4) media fetches at once; another waits at most `DEAPI_MEDIA_FETCH_SLOT_WAIT` (10 s) for a slot
   and is then refused with "try again shortly", so no caller can hold up another's. The whole
-  process runs at most `DEAPI_MAX_MEDIA_FETCHES` (64) at once, with the same bounded wait. Media
+  process runs at most `DEAPI_MAX_MEDIA_FETCHES` (64) at once, and all its fetches together
+  reserve at most `DEAPI_MEDIA_FETCH_BUDGET_MB` (512 MB; each reserves its type's cap before it
+  starts, and a cap above the budget is clamped to it), each with the same bounded wait. Media
   host names are resolved on a thread pool of their own (`DEAPI_MEDIA_DNS_THREADS`, 32), so a
   slow name server holds up only media fetches. Each caller has at most one lookup running at a
   time, and a lookup still running after its fetch was stopped keeps its caller's slot and
