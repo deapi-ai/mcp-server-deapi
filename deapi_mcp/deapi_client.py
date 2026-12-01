@@ -9,10 +9,10 @@ the call) and for the account tools, which return the API's answer unchanged.
 """
 
 import http.cookiejar
+import re
 from collections.abc import Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import IO, Any, AsyncIterator, Awaitable, Callable, Dict, Optional, Tuple, Union
-from urllib.parse import quote
 
 import httpx
 import pydantic
@@ -77,6 +77,20 @@ UploadPart = Tuple[str, Union[bytes, IO[bytes]], str]
 UploadFiles = Union[Mapping[str, UploadPart], Sequence[Tuple[str, UploadPart]]]
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+# What a job id looks like (the API's are UUIDs): letters, digits, "-" and "_", starting with
+# a letter or digit. Anything else is refused before a request, so an id can only ever name
+# one job, never another path of the API.
+JOB_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
+JOB_ID_ERROR = "Invalid job_id: expected the id a generation tool returned (letters, digits, '-')."
+
+
+def check_job_id(job_id: str) -> str:
+    """``job_id`` if it is a plain job id; else :class:`DeapiRequestError`, before any request."""
+    if not isinstance(job_id, str) or not JOB_ID_PATTERN.fullmatch(job_id):
+        raise DeapiRequestError(JOB_ID_ERROR)
+    return job_id
 
 
 def webhook_payload_fields(
@@ -298,8 +312,9 @@ class DeapiClient:
     async def get_job_status(self, job_id: str) -> JobStatusResponse:
         """Get status of a submitted job.
 
-        A job id that is not one path segment (``..``, a slash, a query) is refused by
-        the SDK before anything is sent.
+        The id is checked against :data:`JOB_ID_PATTERN` first: one that is not a plain id
+        (``.``, ``..``, a slash, a query) is refused with :class:`DeapiRequestError` and
+        nothing is sent.
 
         Args:
             job_id: Job request ID (UUID)
@@ -307,9 +322,8 @@ class DeapiClient:
         Returns:
             JobStatusResponse with current status and result
         """
-        # Quoted whole: an id is one path segment, never "../" or a query.
         async with self.call(write=False):
-            status = await self.sdk.jobs.status(quote(job_id, safe=""))
+            status = await self.sdk.jobs.status(check_job_id(job_id))
         # The poller reads the fields the API sent, in this server's own status model.
         return JobStatusResponse(data=status.model_dump(mode="json", exclude_unset=True))
 

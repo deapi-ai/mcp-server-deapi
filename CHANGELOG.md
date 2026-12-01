@@ -30,6 +30,9 @@ parameter and result changes are listed below.
   key whose role needs ADMIN (`insufficient_permissions`), and a suspended account (the API's
   JSON 403 without a code; a 403 page from a proxy in between keeps its own text). Before, every
   403 from the account tools read "needs an ADMIN key".
+- Job ids are validated before any request: `check_job_status` (and the job poller) accept only a
+  plain id (letters, digits, `-`, `_`, as the generation tools return them) and refuse anything
+  else, such as `.` or `..`, as an input error, so an id can only ever name a job.
 - The server's log no longer records the URLs of requests to deAPI: the HTTP client's own
   loggers (`httpx`, `httpcore`) log at WARNING, so the result and media URLs of users' jobs,
   which can carry access tokens, do not reach the log. The server's own log lines are unchanged.

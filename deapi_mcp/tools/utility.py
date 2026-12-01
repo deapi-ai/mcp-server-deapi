@@ -5,11 +5,16 @@ from typing import Annotated, Any, Optional
 from pydantic import Field
 
 from ..config import settings
-from ..deapi_client import DeapiAPIError, get_client
+from ..deapi_client import JOB_ID_ERROR, JOB_ID_PATTERN, DeapiAPIError, get_client
 from ..observability import forget_api_error, note_job_failure
 from ..polling_manager import PollingManager
 from ..schemas import ToolResult
-from ._responses import build_in_progress_response, build_job_response, decode_transcript
+from ._responses import (
+    build_in_progress_response,
+    build_job_response,
+    decode_transcript,
+    input_error_response,
+)
 
 
 async def get_balance() -> dict[str, Any]:
@@ -143,6 +148,8 @@ async def check_job_status(
               success=False with 'error_reason', 'error_code', 'retryable' and
               'refunded'.
     """
+    if not JOB_ID_PATTERN.fullmatch(job_id or ""):
+        return {"job_id": job_id, **input_error_response(JOB_ID_ERROR)}
     if wait_seconds:
         return await _wait_for_job(job_id, wait_seconds)
 
