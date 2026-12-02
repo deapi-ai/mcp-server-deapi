@@ -22,7 +22,8 @@ MAX_NAME = 64
 MAX_VERSION = 32
 
 _SOURCE_RE = re.compile(r"[a-z0-9_-]{1,%d}" % MAX_SOURCE)
-_CONTROL_RE = re.compile("[\u0000-\u001f\u007f-\u009f]")
+# Control characters, and lone surrogates (JSON lets a client send "\ud83d"; no UTF-8 holds it)
+_REMOVED_RE = re.compile("[\u0000-\u001f\u007f-\u009f\ud800-\udfff]")
 _WARN_INTERVAL = 60.0
 
 
@@ -47,7 +48,7 @@ def clean_source(value: object) -> str | None:
 def clean_text(value: object, limit: int) -> str | None:
     if not isinstance(value, str):
         return None
-    text = _CONTROL_RE.sub("", value).strip()[:limit].strip()
+    text = _REMOVED_RE.sub("", value).strip()[:limit].strip()
     return text or None
 
 

@@ -53,6 +53,12 @@ def test_clean_text_cases(value, limit, expected):
     assert clean_text(value, limit) == expected
 
 
+def test_clean_text_drops_lone_surrogates():
+    assert clean_text("Ray\ud83dcast", 64) == "Raycast"
+    assert clean_text("\udc00", 64) is None
+    assert clean_text("Ray\U0001f600", 64) == "Ray\U0001f600"
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [

@@ -339,6 +339,49 @@ async def test_api_failure_is_a_throttled_warning(keyed, store, api, token, http
     assert TOKEN not in caplog.text
 
 
+async def test_unexpected_report_error_still_serves_the_request(
+    keyed, store, api, token, http, caplog, monkeypatch
+):
+    caplog.set_level(logging.WARNING)
+
+    def broken(*args):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(attribution_middleware, "_report_once", broken)
+    middleware = AttributionMiddleware()
+
+    nxt = Next()
+    assert await middleware.on_request(_tool_call(), nxt) == "tool-result"
+    assert nxt.seen == [None]
+    assert current_attribution.get() is None
+
+    # A tool's own error is raised as it is, not chained to the attribution error
+    async def failing_tool(context):
+        raise ValueError("tool failed")
+
+    with pytest.raises(ValueError) as raised:
+        await middleware.on_request(_tool_call(), failing_tool)
+    assert raised.value.__context__ is None
+    assert current_attribution.get() is None
+    await _drain()
+    assert len(_warnings(caplog)) == 1
+
+
+async def test_lone_surrogate_client_name_is_served(keyed, store, api, token, http, caplog):
+    caplog.set_level(logging.WARNING)
+    nxt = Next()
+    result = await AttributionMiddleware().on_request(
+        _tool_call(session_info=("Ray\ud83dcast", "1\udc00")), nxt
+    )
+    await _drain()
+
+    assert result == "tool-result"
+    assert nxt.seen == [Attribution("raycast", "Raycast", "1")]
+    assert len(api.reports) == 1
+    assert _decode(api.reports[0].headers[HEADER]) == {"s": "raycast", "n": "Raycast", "v": "1"}
+    assert _warnings(caplog) == []
+
+
 async def test_no_key_or_no_token_is_a_pass_through(monkeypatch, api, http):
     spy = MagicMock()
     spy.get_client_info = AsyncMock(return_value=None)

@@ -11,6 +11,7 @@ import asyncio
 import time
 from collections import OrderedDict
 from collections.abc import Coroutine
+from contextvars import Token
 from typing import Any
 
 from fastmcp.server.dependencies import get_http_request
@@ -185,14 +186,19 @@ class AttributionMiddleware(Middleware):
         token = current_deapi_token.get(None)
         if not key or not token or not token.strip():
             return await call_next(context)
+        reset: Token[Attribution | None] | None = None
         try:
             attribution, fingerprint = await _resolve(context, key, token)
-        except Exception as exc:  # attribution must never fail a request
-            warn_throttled("MCP request not attributed: %s", type(exc).__name__)
-            return await call_next(context)
-        reset = current_attribution.set(attribution)
-        try:
+            reset = current_attribution.set(attribution)
             _report_once(token, fingerprint, attribution)
+        except Exception as exc:  # attribution must never fail a request: serve it unattributed
+            if reset is not None:
+                current_attribution.reset(reset)
+                reset = None
+            warn_throttled("MCP request not attributed: %s", type(exc).__name__)
+        # Outside the except block, so a tool's own error is never chained to this one
+        try:
             return await call_next(context)
         finally:
-            current_attribution.reset(reset)
+            if reset is not None:
+                current_attribution.reset(reset)
