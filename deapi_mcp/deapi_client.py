@@ -29,6 +29,7 @@ from .api_errors import (
     DeapiRequestError,
     api_error,
 )
+from .attribution import sign_outbound
 from .config import secret_value, settings
 from .observability import note_network_error
 from .schemas import (
@@ -137,7 +138,9 @@ def _shared_http_client() -> httpx.AsyncClient:
         # No cookie jar: this one client serves every user, so a cookie one user's response
         # set must never be sent with another user's request
         _shared_http = httpx.AsyncClient(
-            timeout=httpx.Timeout(settings.http_timeout), cookies=_NoCookies()
+            timeout=httpx.Timeout(settings.http_timeout),
+            cookies=_NoCookies(),
+            event_hooks={"request": [sign_outbound]},
         )
     return _shared_http
 

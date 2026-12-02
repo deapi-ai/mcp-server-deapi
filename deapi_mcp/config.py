@@ -298,6 +298,25 @@ class Settings(BaseSettings):
             raise ValueError("DEAPI_METRICS_TOKEN must be at least 32 characters")
         return raw
 
+    attribution_key: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        description="Key signing the install-source attribution header. Unset disables it",
+    )
+
+    @field_validator("attribution_key", mode="before")
+    @classmethod
+    def _clean_attribution_key(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else str(value)
+        raw = raw.strip()
+        if not raw:
+            return None
+        if len(raw) < 32:
+            raise ValueError("DEAPI_ATTRIBUTION_KEY must be at least 32 characters")
+        return raw
+
     @model_validator(mode="after")
     def _validate_internal_webhooks(self) -> "Settings":
         """A half-configured receiver must fail at startup, not silently poll.
