@@ -472,3 +472,57 @@ def test_initialize_over_http_records_client_info(app_client, auth_headers, monk
     assert attributed == [Attribution("raycast", "Raycast", "1.2.3")] * 2
     time.sleep(0.2)
     assert len(api.reports) == 1
+
+
+def test_tool_call_over_http_signs_the_outbound_api_request(
+    app_client, auth_headers, monkeypatch, api
+):
+    monkeypatch.setattr(settings, "attribution_key", SecretStr(KEY))
+    reset_attribution_store(InMemoryAttributionStore())
+    plain = api.handler
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        plain(request)
+        if request.url.path == REPORT_PATH:
+            return httpx.Response(204)
+        return httpx.Response(200, json={"data": {"balance": 1.5}})
+
+    deapi_client._shared_http = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"request": [sign_outbound]},
+    )
+    base = {**auth_headers, "MCP-Protocol-Version": "2025-06-18"}
+
+    r = app_client.post(
+        "/mcp?source=raycast",
+        headers=auth_headers,
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "Raycast", "version": "1.2.3"},
+            },
+        },
+    )
+    assert r.status_code == 200
+    r = app_client.post(
+        "/mcp?source=raycast",
+        headers=base,
+        json={
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "get_balance", "arguments": {}},
+        },
+    )
+    assert r.status_code == 200
+
+    calls = [
+        req for req in api.requests if req.url.path.endswith("balance") and req.method == "GET"
+    ]
+    assert len(calls) == 1
+    assert calls[0].headers["Authorization"] == "Bearer test-deapi-token-123"
+    assert _decode(calls[0].headers[HEADER]) == {"s": "raycast", "n": "Raycast", "v": "1.2.3"}
