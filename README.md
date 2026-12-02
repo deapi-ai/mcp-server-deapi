@@ -16,13 +16,14 @@ Production-ready Model Context Protocol (MCP) server for the [deAPI](https://dea
 - **Progress Reporting**: Real-time progress updates to MCP clients
 - **Type Safety**: Full Pydantic schema validation
 - **Production Ready**: Built with FastMCP framework for reliability
+- **Titles and Annotations**: Every tool has a title and explicit hints (read-only, destructive, idempotent, open-world), so a client can tell lookups from billed jobs
 
 ## Available Tools
 
 ### Audio Tools
 - `audio_transcription` - Transcribe audio files to text using Whisper models
 - `audio_transcription_price` - Calculate transcription cost
-- `audio_transcription_sync` - Fast transcription for short audio clips (currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai)): the text comes back in the same response, with no job to wait for. For voice notes, commands, short clips; for anything longer use the regular transcription, `audio_transcription`.
+- `audio_transcription_sync` - Fast transcription for short audio clips: the text comes back in the same response, with no job to wait for. For voice notes, commands, short clips; for anything longer use the regular transcription, `audio_transcription`.
 - `audio_transcription_sync_price` - Calculate fast transcription cost (per second of audio)
 - `text_to_audio` - Convert text to natural speech (TTS)
 - `text_to_audio_price` - Calculate TTS cost
@@ -96,6 +97,21 @@ An API-role key gets a clear message with the dashboard link instead of a bare 4
 ### Webhooks
 
 Every generation tool accepts `webhook_url` (HTTPS) and an optional `webhook_secret` (32–255 chars). deAPI calls that URL when the job finishes, signed with `X-DeAPI-Signature: sha256=<HMAC-SHA256(secret, "<timestamp>.<body>")>`; the tool still returns the result to the caller as usual.
+
+### Titles and annotations
+
+Every tool has a title (for example "Generate video", "Price: OCR", "Check balance") and sets
+`readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, which MCP clients use
+to decide how to present a tool and whether to ask before calling it:
+
+- Price quotes, `get_balance`, `get_available_models`, `check_job_status` and the account reads
+  are read-only and idempotent.
+- Tools that run a job are not read-only (each call is billed and creates a new result), not
+  destructive (nothing that exists is changed) and not idempotent (two calls run two jobs).
+- `openWorldHint` is true for `web_search` and for every tool that takes a URL (a file the API
+  fetches, or a `webhook_url` it posts to); tools confined to the account, its jobs and the
+  model catalogue set it to false.
+- The API key tools are destructive only with `DEAPI_KEY_MANAGEMENT_TOOLS` on (see above).
 
 ### Model-driven defaults
 
@@ -263,9 +279,8 @@ Use audio_transcription with:
    media per request; send a larger file by URL (this server fetches up to 10 MB per image,
    20 MB per audio file and 50 MB per video, 75 MB per call in all).
 
-   For a short clip, fast transcription (currently up to 60 s; see the
-   [deAPI docs](https://docs.deapi.ai)): use `audio_transcription_sync` with the same `audio`,
-   and the transcript comes back in the response, with no job to wait for. For voice notes,
+   For a short clip, use fast transcription: `audio_transcription_sync` with the same `audio`;
+   the transcript comes back in the response, with no job to wait for. For voice notes,
    commands, short clips; for anything longer use the regular transcription,
    `audio_transcription`.
 
