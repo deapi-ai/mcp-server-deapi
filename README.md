@@ -16,6 +16,7 @@ Production-ready Model Context Protocol (MCP) server for the [deAPI](https://dea
 - **Progress Reporting**: Real-time progress updates to MCP clients
 - **Type Safety**: Full Pydantic schema validation
 - **Production Ready**: Built with FastMCP framework for reliability
+- **Install-source Attribution** (optional): with `DEAPI_ATTRIBUTION_KEY` set, requests to the deAPI API carry a signed header naming the install source (`?source=` on the MCP URL) and the MCP client, and a connection is reported to the API at most once an hour per user, source and client (see [Attribution](#attribution))
 - **Titles and Annotations**: Every tool has a title and explicit hints (read-only, destructive, idempotent, open-world), so a client can tell lookups from billed jobs
 
 ## Available Tools
@@ -294,6 +295,7 @@ Use audio_transcription with:
 - **PollingManager** (`deapi_mcp/polling_manager.py`): Smart adaptive polling for async jobs
 - **Schemas** (`deapi_mcp/schemas.py`): Pydantic models for type safety
 - **Auth code store** (`deapi_mcp/auth_code_store.py`): single-use OAuth authorization codes, in Redis when `DEAPI_REDIS_HOST` is set (so any replica can finish a login), otherwise in process memory
+- **Attribution** (`deapi_mcp/attribution.py`, `attribution_store.py`, `attribution_middleware.py`): the signed attribution header, its store (Redis or memory) and the middleware that reads the source and client and reports connections
 - **Webhooks** (`deapi_mcp/webhooks.py`): optional HMAC-verified receiver for deAPI completion callbacks, so waiting tools wake on the callback instead of polling (`DEAPI_WEBHOOKS_INTERNAL`)
 - **Tools** (`deapi_mcp/tools/`): Organized tool implementations
   - `audio.py` - Audio transcription, TTS & music generation tools
@@ -387,6 +389,9 @@ DEAPI_POLLING_AUDIO__INITIAL_DELAY=1.0
 DEAPI_POLLING_AUDIO__MAX_DELAY=5.0
 DEAPI_POLLING_AUDIO__TIMEOUT=300.0
 
+# Install-source attribution (off by default; at least 32 characters, shorter refuses to start)
+# DEAPI_ATTRIBUTION_KEY=
+
 # Internal completion webhooks (off by default). The receiver URL must be
 # reachable from api.deapi.ai; a half-configured set refuses to start.
 # Uncomment and fill in all three to turn them on.
@@ -419,6 +424,17 @@ MCP_GRACEFUL_SHUTDOWN_SECONDS=930
 ```
 
 With internal webhooks on, every job the server submits carries its own receiver URL and the API calls back the moment the job ends; the waiting tool wakes at once, with a slow poll underneath as a safety net. A caller-supplied `webhook_url` takes precedence for that job (the API takes one webhook per job), which then polls normally. A replayed delivery (same `delivery_id`) wakes nobody twice. The job registry is in process memory by default; with several replicas, see [DEPLOYMENT.md](https://github.com/deapi-ai/mcp-server-deapi/blob/main/DEPLOYMENT.md#running-more-than-one-replica).
+
+### Attribution
+
+Optional, off unless `DEAPI_ATTRIBUTION_KEY` is set (at least 32 characters; a shorter key refuses to start). Without it nothing is signed, nothing is reported and the middleware passes every request through.
+
+With a key, every request to the deAPI API that carries the caller's Bearer token gets an `X-DeAPI-MCP-Attribution` header of the form `v1.<timestamp>.<payload>.<signature>`. The payload is base64url JSON with three fields: the install source, the MCP client's name and the client's version. The signature is an HMAC-SHA256 under the key, bound to the timestamp, the payload and the SHA-256 of that request's own Bearer token, so it cannot be replayed with another token. The header goes only to the host and port of `DEAPI_API_BASE_URL`, only on Bearer requests, and only through the shared connection pool; never to webhook URLs, media URLs or any other host.
+
+- **Install source**: `?source=<name>` on the MCP URL (for example `https://mcp.example.com/mcp?source=docs`), accepted when it matches `^[a-z0-9_-]{1,32}$`, otherwise ignored.
+- **Client**: `clientInfo` (name, version) from `initialize`, or, on protocol revisions that send it with every request, from each request. Control characters are removed and the values cut to 64 (name) and 32 (version) characters.
+- **Connection report**: in the background the server posts the attribution to `POST /api/<version>/mcp/connections`, at most once per user, source and client per hour per pod, and across pods through Redis. The call has a 2 s timeout and no retries. A failure logs at most one WARNING a minute, and a report never slows down or fails a tool call.
+- **Storage**: with `DEAPI_REDIS_HOST` the state lives in Redis under `DEAPI_REDIS_PREFIX`: `attr_client:*` (the client seen for a user and source, 7 days) and `attr_conn:*` (the once-an-hour report claim, 2 hours). Without a host it is kept in process memory. Users appear only as an HMAC of their token under the attribution key.
 
 ## Development
 
