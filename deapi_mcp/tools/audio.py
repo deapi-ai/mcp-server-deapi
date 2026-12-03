@@ -211,8 +211,8 @@ async def audio_transcription_price(
 
 
 DEFAULT_SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
-# Not every model list shows the sync model (its type is audio_sync2text), so it is a known
-# id here rather than one taken from the catalogue.
+# The sync model (type audio_sync2text) is a known default here, so the tool works without
+# reading the catalogue first.
 _SYNC_MODEL_HELP = (
     "Synchronous transcription model. Default FluidSpeechPro; detects the language automatically"
 )
