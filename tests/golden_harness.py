@@ -309,12 +309,16 @@ def fake_deapi(
     rate-limit scenario records its retries at once.
     """
     from deapi_mcp import deapi_client
+    from deapi_mcp.attribution import sign_outbound
     from deapi_mcp.auth import current_deapi_token
 
     if fake is None:
         fake = FakeDeapi(token, catalogue=catalogue, errors=errors)
     previous = deapi_client._shared_http
-    deapi_client._shared_http = httpx.AsyncClient(transport=httpx.MockTransport(fake.handler))
+    deapi_client._shared_http = httpx.AsyncClient(
+        transport=httpx.MockTransport(fake.handler),
+        event_hooks={"request": [sign_outbound]},
+    )
     reset = current_deapi_token.set(token)
     real_sleep = asyncio.sleep
 

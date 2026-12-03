@@ -3,6 +3,17 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## 0.12.0
+
+Optional install-source attribution: a deployment can tell which install link and which MCP client a connection came from. Off unless `DEAPI_ATTRIBUTION_KEY` is set; tools, parameters and results are unchanged.
+
+### Added
+- `DEAPI_ATTRIBUTION_KEY` (at least 32 characters; shorter refuses to start). Unset, nothing is signed or reported.
+- A signed `X-DeAPI-MCP-Attribution` header (`v1.<timestamp>.<payload>.<signature>`; the payload is base64url JSON of the install source, client name and client version, the signature an HMAC-SHA256 bound to the request's own Bearer token), sent only to the host and port of `DEAPI_API_BASE_URL`, only on Bearer requests, only through the shared connection pool.
+- The install source is read from `?source=` on the MCP URL (`^[a-z0-9_-]{1,32}$`), the client from `clientInfo` in `initialize` or, on protocol revisions that send it per request, from each request (control characters removed, cut to 64 and 32 characters).
+- A background connection report, `POST /api/<version>/mcp/connections`, at most once per user, source and client per hour per pod and across pods through Redis. 2 s timeout, no retries, at most one WARNING a minute on failure; it never slows or fails a tool call.
+- Redis keys under `DEAPI_REDIS_PREFIX`: `attr_client:*` (7 days) and `attr_conn:*` (2 hours); in-memory fallback without `DEAPI_REDIS_HOST`.
+
 ## 0.11.0
 
 Every tool now has a title and explicit annotations, which MCP clients and directories use to

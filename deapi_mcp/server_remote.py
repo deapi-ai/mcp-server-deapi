@@ -366,6 +366,13 @@ def create_app(
             deapi_settings.model_cache_ttl,
         )
 
+    # Install-source attribution: a pass-through without DEAPI_ATTRIBUTION_KEY. Outermost,
+    # so API calls made by other middleware (the catalogue for enrichment) carry it too.
+    from .attribution_middleware import AttributionMiddleware
+
+    if not any(isinstance(m, AttributionMiddleware) for m in server.middleware):
+        server.middleware.insert(0, AttributionMiddleware())
+
     if metrics is not None:
         metrics.install(server)
 
