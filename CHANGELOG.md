@@ -3,6 +3,18 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## 0.12.1
+
+Fixes to install-source attribution. Tools, parameters and results are unchanged.
+
+### Fixed
+- An `initialize` the server rejects (for example a `clientInfo` that is not a name and version) is no longer reported as a connection, and no longer replaces the client remembered for that user, source and User-Agent.
+
+### Changed
+- Requests without their own `clientInfo` take the first client that initialized for their user, source and User-Agent, not the latest one. The remembered client lasts 7 days from that first `initialize` and is not overwritten, so attribution no longer flips between two clients that share all three; both are counted as the first. The client version stays the one first seen for those 7 days. An `initialize` whose `clientInfo` has no usable name is still reported, but does not take the key.
+- `?source=` is folded to lower case (ASCII only), so `?source=Raycast` counts as `raycast` instead of being ignored.
+- A `?source=` that is still not accepted is logged as a WARNING, at most once a minute and apart from the other attribution warnings.
+
 ## 0.12.0
 
 Optional install-source attribution: a deployment can tell which install link and which MCP client a connection came from. Off unless `DEAPI_ATTRIBUTION_KEY` is set; tools, parameters and results are unchanged.

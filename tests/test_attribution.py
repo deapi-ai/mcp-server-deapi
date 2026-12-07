@@ -63,7 +63,12 @@ def test_clean_text_drops_lone_surrogates():
     ("value", "expected"),
     [
         ("raycast", "raycast"),
-        ("Raycast", None),
+        ("Raycast", "raycast"),
+        ("RAY_CAST-2", "ray_cast-2"),
+        # Only ASCII is folded: the Kelvin sign would otherwise become a plain "k"
+        ("\u212aaycast", None),
+        ("ray cast", None),
+        ("ray.cast", None),
         ("a" * 33, None),
         ("", None),
         ("smithery_ai-2", "smithery_ai-2"),

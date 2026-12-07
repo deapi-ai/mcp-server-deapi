@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import mcp.types as mt
 import pytest
+from mcp.shared.exceptions import MCPError
 from pydantic import SecretStr
 from redis.exceptions import RedisError
 from starlette.requests import Request
@@ -124,6 +125,7 @@ def _state(monkeypatch):
     monkeypatch.setattr(settings, "deapi_api_base_url", "https://api.example.com")
     monkeypatch.setattr(settings, "deapi_api_version", "v2")
     monkeypatch.setattr(attribution, "_last_warning", None)
+    monkeypatch.setattr(attribution_middleware, "_last_source_warning", None)
     attribution_middleware._reported.clear()
     attribution_middleware._local_info.clear()
     yield
@@ -207,7 +209,7 @@ async def test_tool_call_uses_session_client_info_first(keyed, store, api, token
 
 async def test_tool_call_falls_back_to_the_stash_then_to_none(keyed, store, api, token, http):
     key = client_key(token_fingerprint(KEY, TOKEN), "raycast", UA)
-    await store.put_client_info(key, "Raycast", "1.2.3")
+    await store.add_client_info(key, "Raycast", "1.2.3")
     middleware = AttributionMiddleware()
 
     nxt = Next()
@@ -233,6 +235,163 @@ async def test_tool_call_falls_back_to_the_stash_then_to_none(keyed, store, api,
     await middleware.on_request(_tool_call(), nxt)
     assert nxt.seen == [Attribution("raycast", None, None)]
     await _drain()
+
+
+async def test_first_initialize_keeps_the_client_for_later_tool_calls(
+    keyed, store, api, token, http
+):
+    middleware = AttributionMiddleware()
+    await middleware.on_request(_initialize("ClientA", "1"), Next())
+    second = Next()
+    await middleware.on_request(_initialize("ClientB", "2"), second)
+    await _drain()
+
+    # The second initialize is still its own client, and reported as such
+    assert second.seen == [Attribution("raycast", "ClientB", "2")]
+    assert [_decode(r.headers[HEADER])["n"] for r in api.reports] == ["ClientA", "ClientB"]
+
+    nxt = Next()
+    await middleware.on_request(_tool_call(), nxt)
+    assert nxt.seen == [Attribution("raycast", "ClientA", "1")]
+    key = client_key(token_fingerprint(KEY, TOKEN), "raycast", UA)
+    assert await store.get_client_info(key) == ("ClientA", "1")
+
+
+async def test_first_initialize_wins_across_pods(keyed, store, api, token, http):
+    key = client_key(token_fingerprint(KEY, TOKEN), "raycast", UA)
+    await store.add_client_info(key, "ClientA", "1")
+
+    # This pod has never seen the key; another pod stored ClientA first
+    middleware = AttributionMiddleware()
+    await middleware.on_request(_initialize("ClientB", "2"), Next())
+    await _drain()
+
+    nxt = Next()
+    await middleware.on_request(_tool_call(), nxt)
+    assert nxt.seen == [Attribution("raycast", "ClientA", "1")]
+
+
+async def test_expired_client_goes_to_the_next_initialize(keyed, store, api, token, http):
+    middleware = AttributionMiddleware()
+    await middleware.on_request(_initialize("ClientA", "1"), Next())
+    await _drain()
+
+    # The shared key expired; this pod still remembers ClientA
+    reset_attribution_store(InMemoryAttributionStore())
+    await middleware.on_request(_initialize("ClientC", "3"), Next())
+    await _drain()
+
+    nxt = Next()
+    await middleware.on_request(_tool_call(), nxt)
+    assert nxt.seen == [Attribution("raycast", "ClientC", "3")]
+
+
+async def test_rejected_initialize_is_neither_stashed_nor_reported(keyed, store, api, token, http):
+    async def rejected(context):
+        raise MCPError(code=mt.INVALID_PARAMS, message="Invalid request parameters")
+
+    context = _initialize()
+    context.message = None
+    with pytest.raises(MCPError):
+        await AttributionMiddleware().on_request(context, rejected)
+    await _drain()
+
+    assert api.reports == []
+    key = client_key(token_fingerprint(KEY, TOKEN), "raycast", UA)
+    assert await store.get_client_info(key) is None
+    assert current_attribution.get() is None
+
+
+async def test_rejected_initialize_leaves_the_remembered_client(keyed, store, api, token, http):
+    async def rejected(context):
+        raise MCPError(code=mt.INVALID_PARAMS, message="Invalid request parameters")
+
+    middleware = AttributionMiddleware()
+    await middleware.on_request(_initialize("ClientA", "1"), Next())
+    await _drain()
+    context = _initialize()
+    context.message = None
+    with pytest.raises(MCPError):
+        await middleware.on_request(context, rejected)
+    await _drain()
+
+    nxt = Next()
+    await middleware.on_request(_tool_call(), nxt)
+    assert nxt.seen == [Attribution("raycast", "ClientA", "1")]
+
+
+async def test_initialize_without_a_usable_name_does_not_hold_the_client(
+    keyed, store, api, token, http
+):
+    middleware = AttributionMiddleware()
+    await middleware.on_request(_initialize(" ", "1"), Next())
+    await middleware.on_request(_initialize("ClientB", "2"), Next())
+    await _drain()
+
+    nxt = Next()
+    await middleware.on_request(_tool_call(), nxt)
+    assert nxt.seen == [Attribution("raycast", "ClientB", "2")]
+    # Still a connection, reported without a name
+    assert [_decode(r.headers[HEADER]) for r in api.reports][0] == {
+        "s": "raycast",
+        "n": None,
+        "v": "1",
+    }
+
+
+async def test_recording_an_accepted_initialize_never_fails_it(
+    keyed, store, api, token, http, caplog, monkeypatch
+):
+    caplog.set_level(logging.WARNING)
+
+    def broken(*args):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(attribution_middleware, "_accept_initialize", broken)
+    assert await AttributionMiddleware().on_request(_initialize(), Next()) == "tool-result"
+    await _drain()
+    assert current_attribution.get() is None
+    assert len(_warnings(caplog)) == 1
+
+
+async def test_source_is_folded_to_lower_case(keyed, store, api, token, http, caplog):
+    caplog.set_level(logging.WARNING)
+    http["request"] = _http_request(query=b"source=Raycast")
+    nxt = Next()
+    await AttributionMiddleware().on_request(_initialize(), nxt)
+    await _drain()
+
+    assert nxt.seen == [Attribution("raycast", "Raycast", "1.2.3")]
+    assert _warnings(caplog) == []
+
+
+async def test_ignored_source_is_a_warning_of_its_own(keyed, store, api, token, http, caplog):
+    caplog.set_level(logging.WARNING)
+    middleware = AttributionMiddleware()
+
+    # Absent or empty: nothing to warn about
+    for query in (b"", b"source="):
+        http["request"] = _http_request(query=query)
+        await middleware.on_request(_tool_call(), Next())
+    await _drain()
+    assert _warnings(caplog) == []
+
+    http["request"] = _http_request(query=b"source=ray.cast%0Aforged")
+    nxt = Next()
+    await middleware.on_request(_tool_call(), nxt)
+    await middleware.on_request(_tool_call(), nxt)
+    await _drain()
+    assert nxt.seen == [Attribution(None, None, None)] * 2
+    warnings = _warnings(caplog)
+    assert len(warnings) == 1
+    assert "'ray.cast\\nforged'" in warnings[0].getMessage()
+
+    # Its throttle is its own: a failing report still gets its warning this minute
+    api.status = 500
+    http["request"] = _http_request(query=b"source=other")
+    await middleware.on_request(_initialize(), Next())
+    await _drain()
+    assert len(_warnings(caplog)) == 2
 
 
 async def test_initialize_without_source_still_reports_with_source_none(
@@ -385,7 +544,7 @@ async def test_lone_surrogate_client_name_is_served(keyed, store, api, token, ht
 async def test_no_key_or_no_token_is_a_pass_through(monkeypatch, api, http):
     spy = MagicMock()
     spy.get_client_info = AsyncMock(return_value=None)
-    spy.put_client_info = AsyncMock()
+    spy.add_client_info = AsyncMock(return_value=True)
     spy.claim = AsyncMock(return_value=True)
     reset_attribution_store(spy)
     middleware = AttributionMiddleware()
@@ -412,7 +571,7 @@ async def test_no_key_or_no_token_is_a_pass_through(monkeypatch, api, http):
 
     assert nxt.seen == [None] * 4
     spy.get_client_info.assert_not_called()
-    spy.put_client_info.assert_not_called()
+    spy.add_client_info.assert_not_called()
     spy.claim.assert_not_called()
     assert api.requests == []
 
@@ -472,6 +631,46 @@ def test_initialize_over_http_records_client_info(app_client, auth_headers, monk
     assert attributed == [Attribution("raycast", "Raycast", "1.2.3")] * 2
     time.sleep(0.2)
     assert len(api.reports) == 1
+
+
+def test_rejected_initialize_over_http_is_neither_reported_nor_stashed(
+    app_client, auth_headers, monkeypatch, api
+):
+    monkeypatch.setattr(settings, "attribution_key", SecretStr(KEY))
+    memory = InMemoryAttributionStore()
+    reset_attribution_store(memory)
+    stashed = client_key(token_fingerprint(KEY, "test-deapi-token-123"), "raycast", "testclient")
+
+    def initialize(client_info: object) -> httpx.Response:
+        return app_client.post(
+            "/mcp?source=raycast",
+            headers={**auth_headers, "User-Agent": "testclient"},
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {},
+                    "clientInfo": client_info,
+                },
+            },
+        )
+
+    r = initialize({"name": 12345, "version": 6})
+    assert "-32602" in r.text
+    time.sleep(0.2)
+    assert api.reports == []
+    assert asyncio.run(memory.get_client_info(stashed)) is None
+
+    # A rejected initialize after a good one leaves the stashed client as it was
+    assert initialize({"name": "Raycast", "version": "1.2.3"}).status_code == 200
+    initialize({"name": 12345, "version": 6})
+    time.sleep(0.2)
+    assert asyncio.run(memory.get_client_info(stashed)) == ("Raycast", "1.2.3")
+    assert [_decode(r.headers[HEADER]) for r in api.reports] == [
+        {"s": "raycast", "n": "Raycast", "v": "1.2.3"}
+    ]
 
 
 def test_tool_call_over_http_signs_the_outbound_api_request(

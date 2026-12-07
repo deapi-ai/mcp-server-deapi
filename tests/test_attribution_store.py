@@ -30,13 +30,22 @@ def redis_client():
     return fakeredis.FakeAsyncRedis(decode_responses=True)
 
 
-async def test_put_then_get_round_trips_and_sets_ttl(redis_client):
+async def test_add_then_get_round_trips_and_sets_ttl(redis_client):
     store = RedisAttributionStore(redis_client)
     assert await store.get_client_info("attr_client:a") is None
-    await store.put_client_info("attr_client:a", "Raycast", None)
+    assert await store.add_client_info("attr_client:a", "Raycast", None) is True
     assert await store.get_client_info("attr_client:a") == ("Raycast", None)
     ttl = await redis_client.ttl("test_attr_client:a")
     assert CLIENT_TTL - 5 < ttl <= CLIENT_TTL
+
+
+async def test_add_keeps_the_first_client_and_its_expiry(redis_client):
+    store = RedisAttributionStore(redis_client)
+    assert await store.add_client_info("attr_client:a", "Raycast", "1") is True
+    await redis_client.expire("test_attr_client:a", 100)
+    assert await store.add_client_info("attr_client:a", "Cursor", "2") is False
+    assert await store.get_client_info("attr_client:a") == ("Raycast", "1")
+    assert await redis_client.ttl("test_attr_client:a") <= 100
 
 
 async def test_claim_is_true_once_then_false_and_has_ttl(redis_client):
@@ -50,7 +59,7 @@ async def test_claim_is_true_once_then_false_and_has_ttl(redis_client):
 async def test_keys_carry_the_configured_prefix(redis_client, monkeypatch):
     monkeypatch.setattr(settings, "redis_prefix", "other_")
     store = RedisAttributionStore(redis_client)
-    await store.put_client_info("attr_client:a", "n", "v")
+    await store.add_client_info("attr_client:a", "n", "v")
     await store.claim("attr_conn:a")
     assert sorted(await redis_client.keys("*")) == ["other_attr_client:a", "other_attr_conn:a"]
 
@@ -74,11 +83,20 @@ async def test_redis_error_opens_the_breaker(monkeypatch):
     assert await store.get_client_info("k") is None
     assert client.calls == 1
     assert await store.claim("k") is True
-    await store.put_client_info("k", "n", "v")
+    assert await store.add_client_info("k", "n", "v") is False
     assert client.calls == 1
     now[0] += BREAKER_SECONDS + 1
     assert await store.get_client_info("k") is None
     assert client.calls == 2
+
+
+async def test_add_error_opens_the_breaker():
+    client = _FailingClient()
+    store = RedisAttributionStore(client)
+    assert await store.add_client_info("k", "n", "v") is False
+    assert client.calls == 1
+    assert await store.get_client_info("k") is None
+    assert client.calls == 1
 
 
 async def test_timeout_opens_the_breaker():
@@ -94,7 +112,8 @@ async def test_memory_store_expires_and_caps(monkeypatch):
     now = [100.0]
     monkeypatch.setattr(mod.time, "monotonic", lambda: now[0])
     store = InMemoryAttributionStore()
-    await store.put_client_info("a", "n", "v")
+    assert await store.add_client_info("a", "n", "v") is True
+    assert await store.add_client_info("a", "other", "2") is False
     assert await store.get_client_info("a") == ("n", "v")
     assert await store.claim("c") is True
     assert await store.claim("c") is False
@@ -103,10 +122,13 @@ async def test_memory_store_expires_and_caps(monkeypatch):
     assert await store.get_client_info("a") == ("n", "v")
     now[0] += CLIENT_TTL
     assert await store.get_client_info("a") is None
+    # Expired: the next client is the first again
+    assert await store.add_client_info("a", "other", "2") is True
+    assert await store.get_client_info("a") == ("other", "2")
 
     capped = InMemoryAttributionStore(max_entries=3)
     for i in range(5):
-        await capped.put_client_info(f"k{i}", str(i), None)
+        await capped.add_client_info(f"k{i}", str(i), None)
     assert await capped.get_client_info("k0") is None
     assert await capped.get_client_info("k1") is None
     assert await capped.get_client_info("k4") == ("4", None)
