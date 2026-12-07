@@ -1,9 +1,10 @@
 """Short-lived attribution state shared between replicas.
 
 Holds the client identity remembered for a token (so tool calls without an initialize
-request still know the client) and the once-per-hour claim that throttles connection
-reports. Redis reads on the request path time out quickly and are skipped for a while after
-a failure; nothing here ever raises.
+request still know the client; the first client to initialize on a key keeps it until the key
+expires) and the once-per-hour claim that throttles connection reports. Redis reads on the
+request path time out quickly and are skipped for a while after a failure; nothing here ever
+raises.
 """
 
 import hashlib
@@ -31,7 +32,9 @@ MEMORY_MAX_KEYS = 10000
 class AttributionStore(Protocol):
     async def get_client_info(self, key: str) -> tuple[str | None, str | None] | None: ...
 
-    async def put_client_info(self, key: str, name: str | None, version: str | None) -> None: ...
+    async def add_client_info(self, key: str, name: str | None, version: str | None) -> bool:
+        """Store the client unless the key already holds one; True if this call stored it."""
+        ...
 
     async def claim(self, key: str) -> bool:
         """True the first time a key is claimed within its TTL."""
@@ -94,15 +97,18 @@ class RedisAttributionStore:
             return None
         return _decode(raw)
 
-    async def put_client_info(self, key: str, name: str | None, version: str | None) -> None:
+    async def add_client_info(self, key: str, name: str | None, version: str | None) -> bool:
         if self._open():
-            return
+            return False
         try:
-            await self._client.set(
-                self._key(key), json.dumps({"n": name, "v": version}), ex=CLIENT_TTL
+            return bool(
+                await self._client.set(
+                    self._key(key), json.dumps({"n": name, "v": version}), ex=CLIENT_TTL, nx=True
+                )
             )
         except (RedisError, TimeoutError, OSError) as exc:
             self._trip(exc)
+            return False
 
     async def claim(self, key: str) -> bool:
         if self._open():
@@ -136,12 +142,14 @@ class InMemoryAttributionStore:
             return None
         return entry[0], entry[1]
 
-    async def put_client_info(self, key: str, name: str | None, version: str | None) -> None:
+    async def add_client_info(self, key: str, name: str | None, version: str | None) -> bool:
         now = time.monotonic()
         self._prune(now)
-        self._data.pop(key, None)
+        if key in self._data:
+            return False
         self._data[key] = (name, version, now + CLIENT_TTL)
         self._cap()
+        return True
 
     async def claim(self, key: str) -> bool:
         now = time.monotonic()

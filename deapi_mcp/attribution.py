@@ -40,8 +40,10 @@ current_attribution: ContextVar[Attribution | None] = ContextVar("deapi_attribut
 
 
 def clean_source(value: object) -> str | None:
-    if not isinstance(value, str):
+    """The install source in lower case, or None; only ASCII is folded."""
+    if not isinstance(value, str) or not value.isascii():
         return None
+    value = value.lower()
     return value if _SOURCE_RE.fullmatch(value) else None
 
 
