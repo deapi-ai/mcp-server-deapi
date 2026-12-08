@@ -695,7 +695,7 @@ async def video_url_transcription(
     video_url: Annotated[
         str,
         Field(
-            description="URL of video to transcribe. Supports YouTube (e.g., 'https://www.youtube.com/watch?v=...'), Twitter/X (e.g., 'https://twitter.com/user/status/...' or 'https://x.com/user/status/...'), Twitch (e.g., 'https://www.twitch.tv/videos/...'), Kick (e.g., 'https://kick.com/video/...') and TikTok. A Twitter Spaces link is routed to audio transcription automatically"
+            description="URL of video to transcribe. Supports YouTube (e.g., 'https://www.youtube.com/watch?v=...'), Twitter/X (e.g., 'https://twitter.com/user/status/...' or 'https://x.com/user/status/...'), Twitch (e.g., 'https://www.twitch.tv/videos/...'), Kick (e.g., 'https://kick.com/video/...'), TikTok and Instagram. A Twitter Spaces link is routed to audio transcription automatically"
         ),
     ],
     include_ts: Annotated[bool, Field(description="Include timestamps in transcription")],
@@ -734,7 +734,7 @@ async def video_url_transcription(
     """Transcribe video from URL to text using Whisper models.
 
     Extracts audio from video URL and converts it to text transcription with optional timestamps.
-    Supports YouTube, Twitter/X, Twitch, Kick and TikTok videos.
+    Supports YouTube, Twitter/X, Twitch, Kick, TikTok and Instagram videos.
     Automatically polls until transcription is complete.
 
     Returns:
@@ -780,7 +780,7 @@ async def video_url_transcription_price(
     video_url: Annotated[
         Optional[str],
         Field(
-            description="URL of video. Provide this or duration_seconds, not both. TikTok URLs cannot be quoted: use duration_seconds with platform='tiktok'"
+            description="URL of video. Provide this or duration_seconds, not both. TikTok and Instagram URLs cannot be quoted: use duration_seconds with platform='tiktok' or 'instagram'"
         ),
     ] = None,
     duration_seconds: Annotated[
@@ -803,7 +803,7 @@ async def video_url_transcription_price(
     platform: Annotated[
         Optional[str],
         Field(
-            description="Source platform: 'youtube', 'twitter', 'twitch', 'kick' or 'tiktok'. Changes the price substantially (tiktok costs far more than youtube). Only valid together with duration_seconds"
+            description="Source platform: 'youtube', 'twitter', 'twitch', 'kick', 'tiktok' or 'instagram'. Changes the price substantially (tiktok and instagram use a fixed card by length and cost far more than youtube). Only valid together with duration_seconds"
         ),
     ] = None,
 ) -> dict[str, Any]:

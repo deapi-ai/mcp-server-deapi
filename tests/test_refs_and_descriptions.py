@@ -325,6 +325,24 @@ class TestVideoDescriptionPrice:
             "platform": "tiktok",
         }
 
+    async def test_instagram_duration_with_platform(self):
+        """Instagram links are quoted by length like TikTok, so the schema must accept it."""
+        import inspect
+        import typing
+
+        from deapi_mcp.tools.video import video_description_price
+
+        annotation = inspect.signature(video_description_price).parameters["platform"].annotation
+        literal = typing.get_args(typing.get_args(annotation)[0])[0]
+        assert "instagram" in typing.get_args(literal)
+
+        with fake_deapi("tok-refs") as api:
+            await video_description_price(
+                model=MARLIN.slug, duration_seconds=90, platform="instagram"
+            )
+
+        assert api.fields("videos/descriptions/price")["platform"] == "instagram"
+
     async def test_url_source(self):
         from deapi_mcp.tools.video import video_description_price
 

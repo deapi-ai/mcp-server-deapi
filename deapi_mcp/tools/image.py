@@ -91,7 +91,7 @@ async def text_to_image(
     quality: Annotated[
         Optional[str],
         Field(
-            description="Quality tier for models that price by tier, e.g. 'low', 'medium', 'high' on gpt-image-1.5. Check the model card; costs vary sharply between tiers"
+            description="Quality tier for models that price by tier, e.g. 'low', 'medium', 'high' on gpt-image-2.6. Check the model card; costs vary sharply between tiers"
         ),
     ] = None,
     loras: Annotated[
@@ -199,14 +199,14 @@ async def image_to_image(
         Optional[int],
         Field(
             ge=1,
-            description="Output width in pixels. Defaults to the first input image's size; ignored by models that keep the input size (Qwen, gpt-image-1.5/2)",
+            description="Output width in pixels. Defaults to the first input image's size; ignored by models that keep the input size (Qwen, gpt-image-2)",
         ),
     ] = None,
     height: Annotated[
         Optional[int],
         Field(
             ge=1,
-            description="Output height in pixels. Defaults to the first input image's size; ignored by models that keep the input size (Qwen, gpt-image-1.5/2)",
+            description="Output height in pixels. Defaults to the first input image's size; ignored by models that keep the input size (Qwen, gpt-image-2)",
         ),
     ] = None,
     quality: Annotated[
@@ -398,7 +398,7 @@ async def text_to_image_price(
     quality: Annotated[
         Optional[str],
         Field(
-            description="Quality tier, e.g. 'low', 'medium', 'high'. On gpt-image-1.5 the tiers differ sharply in price, so quoting without it can be badly wrong"
+            description="Quality tier, e.g. 'low', 'medium', 'high'. On gpt-image models the tiers differ sharply in price, so quoting without it can be badly wrong"
         ),
     ] = None,
     loras: Annotated[
