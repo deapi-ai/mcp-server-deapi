@@ -665,10 +665,10 @@ async def audio_to_video_price(
 
 
 VideoDescriptionPreset = Literal["fast", "balanced", "detail"]
-DescriptionPlatform = Literal["youtube", "twitter", "twitch", "kick", "tiktok"]
+DescriptionPlatform = Literal["youtube", "twitter", "twitch", "kick", "tiktok", "instagram"]
 
 _VIDEO_URL_HELP = (
-    "Link to a video on YouTube, Twitter/X, Twitch, Kick or TikTok; the API fetches it "
+    "Link to a video on YouTube, Twitter/X, Twitch, Kick, TikTok or Instagram; the API fetches it "
     "itself. Not for a direct link to a video file: pass that as video_file. "
     "Live streams and audio-only sources (Twitter Spaces) are rejected"
 )
@@ -728,7 +728,7 @@ async def video_description(
 
     The visual counterpart of transcription: reads the picture, not the audio track
     (for speech use the transcription tools). Pass exactly one source: video_url for a
-    YouTube, Twitter/X, Twitch, Kick or TikTok link, or video_file for a file.
+    YouTube, Twitter/X, Twitch, Kick, TikTok or Instagram link, or video_file for a file.
 
     The result is a JSON document:
     {"events": [{"start", "end", "description", ...}], "scenes": [...], "meta": {"duration", "preset", ...}},
@@ -787,7 +787,7 @@ async def video_description_price(
     video_url: Annotated[
         Optional[str],
         Field(
-            description="Platform link to quote (YouTube, Twitter/X, Twitch, Kick). TikTok links are refused: quote those by duration_seconds with platform='tiktok'"
+            description="Platform link to quote (YouTube, Twitter/X, Twitch, Kick). TikTok and Instagram links are refused: quote those by duration_seconds with platform='tiktok' or 'instagram'"
         ),
     ] = None,
     video_file: Annotated[
@@ -801,7 +801,7 @@ async def video_description_price(
     platform: Annotated[
         Optional[DescriptionPlatform],
         Field(
-            description="Where the video comes from; only with duration_seconds. 'tiktok' uses a fixed price card. Omitted, the quote is for an uploaded file and can come in under a URL job's charge"
+            description="Where the video comes from; only with duration_seconds. 'tiktok' and 'instagram' use a fixed price card by length. Omitted, the quote is for an uploaded file and can come in under a URL job's charge"
         ),
     ] = None,
     preset: Annotated[Optional[VideoDescriptionPreset], Field(description=_PRESET_HELP)] = None,

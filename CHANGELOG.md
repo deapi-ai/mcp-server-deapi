@@ -3,6 +3,16 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
+## Unreleased
+
+### Fixed
+- `video_description_price` accepts `platform='instagram'`. Instagram links, like TikTok links, cannot be quoted from the URL; quote them with `duration_seconds` and the platform.
+
+### Changed
+- Transcription and video description tools list Instagram among the supported link sources.
+- Image tool descriptions no longer name the retired `gpt-image-1.5`; the quality-tier example is `gpt-image-2.6`.
+- `tests/fixtures/catalogue_slugs.json` refreshed from `/api/v2/models` (adds `FluidSpeechPro`, drops `gpt-image-1.5`).
+
 ## 0.12.1
 
 Fixes to install-source attribution. Tools, parameters and results are unchanged.

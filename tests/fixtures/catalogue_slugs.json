@@ -1,6 +1,6 @@
 {
   "_comment": "Slugs in /api/v2/models. Refresh: python -m tests.test_description_slugs --refresh (needs DEAPI_API_TOKEN in .env or the environment).",
-  "fetched": "2026-11-24",
+  "fetched": "2026-12-08",
   "slugs": [
     "AceStep_1_5_XL_Base_INT8",
     "AceStep_1_5_XL_Turbo_INT8",
@@ -8,6 +8,7 @@
     "Bge_M3_FP16",
     "Chatterbox",
     "FlashVSR_Tiny",
+    "FluidSpeechPro",
     "Flux1schnell",
     "Flux_2_Klein_4B_BF16",
     "Kokoro",
@@ -28,7 +29,6 @@
     "WhisperLargeV3Ct2",
     "ZAnimeDistill_8Step_INT8",
     "ZImageTurbo_INT8",
-    "gpt-image-1.5",
     "gpt-image-2",
     "gpt-image-2.5",
     "gpt-image-2.6",
