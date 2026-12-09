@@ -32,6 +32,7 @@ from .api_errors import (
 from .attribution import sign_outbound
 from .config import secret_value, settings
 from .observability import note_network_error
+from .outbound import identify_outbound
 from .schemas import (
     JobStatusResponse,
     ModelInfo,
@@ -132,6 +133,13 @@ class _NoCookies(http.cookiejar.CookieJar):
         return None
 
 
+# Every request hook of the shared pool, in order
+OUTBOUND_HOOKS: list[Callable[[httpx.Request], Awaitable[None]]] = [
+    sign_outbound,
+    identify_outbound,
+]
+
+
 def _shared_http_client() -> httpx.AsyncClient:
     global _shared_http
     if _shared_http is None or _shared_http.is_closed:
@@ -140,7 +148,7 @@ def _shared_http_client() -> httpx.AsyncClient:
         _shared_http = httpx.AsyncClient(
             timeout=httpx.Timeout(settings.http_timeout),
             cookies=_NoCookies(),
-            event_hooks={"request": [sign_outbound]},
+            event_hooks={"request": list(OUTBOUND_HOOKS)},
         )
     return _shared_http
 
