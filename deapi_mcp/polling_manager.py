@@ -230,8 +230,7 @@ class PollingManager:
                         ctx, 100.0, reported, f"Job {job_id} completed after {elapsed:.0f}s"
                     )
 
-                    self._finished(job_id, "done", attempt, None)
-                    return ToolResult(
+                    done = ToolResult(
                         success=True,
                         job_id=job_id,
                         status=current_status,
@@ -248,6 +247,10 @@ class PollingManager:
                             "attempts": attempt,
                         },
                     )
+                    # Told after the result is built: a failure in building it must
+                    # not end the wait twice (the handler below would report it again).
+                    self._finished(job_id, "done", attempt, None)
+                    return done
 
                 elif current_status.is_failure:
                     note_job_failure(status_data.error_reason)
@@ -259,10 +262,7 @@ class PollingManager:
                     # The tool result carries the error to the client.
                     logger.info("Job %s failed: %s", job_id, error_msg)
 
-                    self._finished(
-                        job_id, "failed", attempt, classify_job(status_data.error_reason)
-                    )
-                    return ToolResult(
+                    failed = ToolResult(
                         success=False,
                         job_id=job_id,
                         status=current_status,
@@ -275,6 +275,10 @@ class PollingManager:
                             "attempts": attempt,
                         },
                     )
+                    self._finished(
+                        job_id, "failed", attempt, classify_job(status_data.error_reason)
+                    )
+                    return failed
 
                 # Job still in progress, wait before next poll
                 if status_data.progress is not None:
@@ -289,8 +293,7 @@ class PollingManager:
                 if remaining <= 0:
                     elapsed = time.time() - start_time
                     logger.debug("Job %s still running after %.0fs", job_id, elapsed)
-                    self._finished(job_id, "pending", attempt, "wait-budget")
-                    return ToolResult(
+                    pending = ToolResult(
                         success=True,
                         in_progress=True,
                         job_id=job_id,
@@ -298,6 +301,8 @@ class PollingManager:
                         progress=last_progress,
                         metadata={"elapsed_time": elapsed, "attempts": attempt},
                     )
+                    self._finished(job_id, "pending", attempt, "wait-budget")
+                    return pending
                 await self._wait_before_next_poll(job_id, current_delay, remaining)
                 current_delay = self._calculate_next_delay(current_delay, attempt)
 

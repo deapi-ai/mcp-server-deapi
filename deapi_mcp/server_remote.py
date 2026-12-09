@@ -326,8 +326,9 @@ def create_app(
     completion webhooks wake waiting tools through; pass a shared one when several
     replicas serve the same receiver URL. Its ``start``/``stop`` run with the app's
     lifespan while webhooks are on. ``observer`` is a hook for deployments to observe tool
-    calls (see ``CallObserver``); without one nothing is observed. Mutates ``server`` (auth, middleware) and the
-    process-wide registry, so call it once per process per server.
+    calls (see ``CallObserver``); when given it replaces the one installed with
+    ``set_observer``, and without it that one (if any) stays. Mutates ``server`` (auth,
+    middleware) and the process-wide registry, so call it once per process per server.
     """
     server = server if server is not None else mcp
     logger = logging.getLogger(__name__)

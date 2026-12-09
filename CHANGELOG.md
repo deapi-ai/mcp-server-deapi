@@ -17,7 +17,7 @@ Every tool call gets an id, sent to the deAPI API as a header, and deployments g
 - `video_description_price` accepts `platform='instagram'`. Instagram links, like TikTok links, cannot be quoted from the URL; quote them with `duration_seconds` and the platform.
 
 ### Changed
-- The life of a call (`begin_call`, `classify`, `end_call`) is now run by a core middleware, so an overlay that calls `begin_call` itself must nest inside it or stop doing so.
+- The life of a call (`begin_call`, `classify`, `end_call`) is now run by a core middleware, so an overlay must stop calling `begin_call` itself: a nested one writes its notes to its own `CallOutcome`, so the observer would get `internal_error` for calls that failed.
 - `report_connection` sends the same `User-Agent`.
 - Transcription and video description tools list Instagram among the supported link sources.
 - Image tool descriptions no longer name the retired `gpt-image-1.5`; the quality-tier example is `gpt-image-2.6`.

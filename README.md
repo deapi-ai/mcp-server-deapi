@@ -439,9 +439,9 @@ With a key, every request to the deAPI API that carries the caller's Bearer toke
 ### Call observer
 
 - Every tool call gets an id (a random UUID, lower case). The core sends it as `X-Request-Id`, together with `User-Agent: deapi-mcp/<version> deapi-sdk/<version>`, to the host and port of `DEAPI_API_BASE_URL` only; never to webhook URLs, media URLs or any other host.
-- The core has a hook for deployments to observe tool calls: `deapi_mcp.observability.CallObserver`, installed with `set_observer()` or `create_app(server, observer=...)`. It sees the id, the tool name, the client name and version (when attribution is on), the outcome and duration of the call, the id of each job the call created, and when the call started and stopped waiting for it and how many status checks it made. Never arguments, results, prompts or error texts.
+- The core has a hook for deployments to observe tool calls: `deapi_mcp.observability.CallObserver`, installed with `set_observer()` or `create_app(server, observer=...)`. It sees the id, the tool name, the client name and version (when attribution is on), the outcome and duration of the call, the id of each job the call created, the tool category and model of each job, and when the call started and stopped waiting for it and how many status checks it made. Never prompts, file contents, other arguments, results or error texts.
 - By default the observer does nothing. Its methods run synchronously on the request path and must return at once; an exception in one is ignored.
-- The core sends nothing anywhere else.
+- The core sends nothing about tool calls anywhere else.
 
 ## Development
 

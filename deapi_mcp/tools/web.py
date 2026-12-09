@@ -90,7 +90,7 @@ def _web_error(e: DeapiAPIError) -> dict[str, Any]:
 
 def _report_web_request(found: Any, started: float) -> None:
     """Tell the observer which request a web call created, when the answer names one."""
-    request_id = found.model_dump(exclude_unset=True).get("request_id")
+    request_id = getattr(found, "request_id", None)
     if request_id is not None:
         notify_request_known(str(request_id), "web", None, time.monotonic() - started)
 

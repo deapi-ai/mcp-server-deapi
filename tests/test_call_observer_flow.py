@@ -78,7 +78,7 @@ async def test_image_call_reports_the_whole_path(observer):
 
 
 async def test_resumed_wait_is_a_new_call_with_the_same_request(observer):
-    fake, _ = recording_fake(processing=1)
+    fake, headers = recording_fake(processing=1)
     with patch("deapi_mcp.polling_manager.settings") as settings, fake_deapi(TOKEN, fake=fake):
         fast_settings(settings, max_wait=0)
         async with Client(make_server()) as client:
@@ -87,6 +87,7 @@ async def test_resumed_wait_is_a_new_call_with_the_same_request(observer):
             assert by_method(observer, "tool_finished")[0][2] == "pending"
             assert by_method(observer, "wait_finished")[0][2:] == ("pending", 1, "wait-budget")
             fast_settings(settings, max_wait=5)
+            first_count = len(headers)
             await client.call_tool("check_job_status", {"job_id": job_id, "wait_seconds": 1})
 
     first_call = by_method(observer, "tool_started")[0][0]
@@ -95,6 +96,15 @@ async def test_resumed_wait_is_a_new_call_with_the_same_request(observer):
     first_wait, second_wait = by_method(observer, "wait_started")
     assert first_wait == (first_call, job_id)
     assert second_wait == (second_call, job_id)
+    second_requests = headers[first_count:]
+    assert second_requests
+    for sent in second_requests:
+        assert sent["X-Request-Id"] == second_call
+    assert any(
+        args[0] == second_call and args[2] == "done"
+        for args in by_method(observer, "wait_finished")
+    )
+    assert any(args[0] == second_call for args in by_method(observer, "tool_finished"))
 
 
 class _RaisingObserver:

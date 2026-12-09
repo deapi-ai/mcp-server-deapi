@@ -34,6 +34,25 @@ def _client_label() -> str | None:
     return attribution.client_name
 
 
+def _safe_client_label() -> str | None:
+    """The client label, or ``None`` when it cannot be worked out; never raises."""
+    try:
+        return _client_label()
+    except Exception:
+        return None
+
+
+def _safe_classify(structured: dict[str, Any] | None, outcome: Any, exc: Exception | None) -> str:
+    """The call's outcome label, or ``internal_error`` when classifying fails.
+
+    Observing a call must never change its result, so a failure here stays here.
+    """
+    try:
+        return classify(structured, outcome, exc)
+    except Exception:
+        return "internal_error"
+
+
 class CallLifecycleMiddleware(Middleware):
     async def on_call_tool(
         self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]
@@ -44,7 +63,7 @@ class CallLifecycleMiddleware(Middleware):
         outcome, outcome_token = begin_call()
         started = time.monotonic()
         try:
-            notify("tool_started", call_id, tool, _client_label())
+            notify("tool_started", call_id, tool, _safe_client_label())
             try:
                 result = await call_next(context)
             except asyncio.CancelledError:
@@ -55,12 +74,14 @@ class CallLifecycleMiddleware(Middleware):
                     "tool_finished",
                     call_id,
                     tool,
-                    classify(None, outcome, exc),
+                    _safe_classify(None, outcome, exc),
                     time.monotonic() - started,
                 )
                 raise
             structured = getattr(result, "structured_content", None)
-            label = classify(structured if isinstance(structured, dict) else None, outcome, None)
+            label = _safe_classify(
+                structured if isinstance(structured, dict) else None, outcome, None
+            )
             notify("tool_finished", call_id, tool, label, time.monotonic() - started)
             return result
         finally:

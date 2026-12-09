@@ -124,3 +124,25 @@ async def test_cancelled_wait_finishes_as_cancelled(observer):
         await poll([status("processing"), asyncio.CancelledError()], max_wait=5.0)
     assert [m for m, _ in observer.calls] == ["wait_started", "wait_finished"]
     assert observer.calls[1] == ("wait_finished", ("c1", "job-1", "error", 2, "cancelled"))
+
+
+@pytest.mark.parametrize(
+    "effects,max_wait",
+    [
+        ([status("done")], 5.0),
+        ([status("error", error_reason="gpu_error")], 5.0),
+        ([status("processing")], 0.0),
+    ],
+    ids=["done", "failed", "pending"],
+)
+async def test_failure_building_the_result_does_not_finish_the_wait_twice(
+    observer, monkeypatch, effects, max_wait
+):
+    def broken(*args, **kwargs):
+        raise RuntimeError("cannot build the result")
+
+    monkeypatch.setattr("deapi_mcp.polling_manager.ToolResult", broken)
+    with pytest.raises(RuntimeError):
+        await poll(effects, max_wait)
+
+    assert [m for m, _ in observer.calls].count("wait_finished") == 1

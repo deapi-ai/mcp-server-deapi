@@ -278,3 +278,29 @@ def test_create_app_installs_the_observer_and_the_middleware_once(monkeypatch):
     names = [type(m).__name__ for m in server.middleware]
     assert names[:2] == ["AttributionMiddleware", "CallLifecycleMiddleware"]
     assert names.count("CallLifecycleMiddleware") == 1
+
+
+async def test_failing_classify_or_client_label_does_not_change_the_result(observer, monkeypatch):
+    def boom(*args: Any) -> Any:
+        raise RuntimeError("cannot label")
+
+    monkeypatch.setattr("deapi_mcp.call_lifecycle.classify", boom)
+    monkeypatch.setattr("deapi_mcp.call_lifecycle._client_label", boom)
+    server = make_server()
+
+    @server.tool()
+    def ping() -> dict:
+        return {"success": True, "value": 7}
+
+    @server.tool()
+    def fails() -> dict:
+        raise ValueError("tool failure")
+
+    async with Client(server) as client:
+        result = await client.call_tool("ping", {})
+        with pytest.raises(ToolError, match="tool failure"):
+            await client.call_tool("fails", {})
+
+    assert result.data == {"success": True, "value": 7}
+    assert [args[2] for args in started(observer)] == [None, None]
+    assert [args[2] for args in finished(observer)] == ["internal_error", "internal_error"]

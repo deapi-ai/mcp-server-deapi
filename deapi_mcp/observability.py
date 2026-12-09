@@ -219,9 +219,11 @@ class CallObserver(Protocol):
     Every method does nothing by default.
 
     ``outcome`` (``tool_finished``) is the single label the core classifies the
-    call into, or ``cancelled`` when the call was cancelled. ``result``
-    (``wait_finished``) is how the wait ended (``done`` or ``error``), and its
-    ``outcome`` is ``None`` on success, otherwise the reason the wait failed.
+    call into (the value ``classify`` returns), or ``cancelled`` when the call was
+    cancelled. In ``wait_finished``, ``result`` is one of ``done``, ``failed``,
+    ``pending``, ``rate_limited`` or ``error``, and ``outcome`` is ``None`` for
+    ``done``, otherwise one of ``job_failed``, ``job_rejected``, ``rate_limited``,
+    ``wait-budget``, ``network``, ``deapi_error`` or ``cancelled``.
     """
 
     def tool_started(self, call_id: str, tool: str, client: str | None) -> None: ...
