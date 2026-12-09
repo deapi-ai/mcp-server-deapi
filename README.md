@@ -436,6 +436,13 @@ With a key, every request to the deAPI API that carries the caller's Bearer toke
 - **Connection report**: in the background the server posts the attribution to `POST /api/<version>/mcp/connections`, at most once per user, source and client per hour per pod, and across pods through Redis. The call has a 2 s timeout and no retries. A failure logs at most one WARNING a minute, and a report never slows down or fails a tool call.
 - **Storage**: with `DEAPI_REDIS_HOST` the state lives in Redis under `DEAPI_REDIS_PREFIX`: `attr_client:*` (the first client seen for a user, source and User-Agent, 7 days from that first `initialize`) and `attr_conn:*` (the once-an-hour report claim, 2 hours). Without a host it is kept in process memory. Users appear only as an HMAC of their token under the attribution key.
 
+### Call observer
+
+- Every tool call gets an id (a random UUID, lower case). The core sends it as `X-Request-Id`, together with `User-Agent: deapi-mcp/<version> deapi-sdk/<version>`, to the host and port of `DEAPI_API_BASE_URL` only; never to webhook URLs, media URLs or any other host.
+- The core has a hook for deployments to observe tool calls: `deapi_mcp.observability.CallObserver`, installed with `set_observer()` or `create_app(server, observer=...)`. It sees the id, the tool name, the client name and version (when attribution is on), the outcome and duration of the call, the id of each job the call created, and when the call started and stopped waiting for it and how many status checks it made. Never arguments, results, prompts or error texts.
+- By default the observer does nothing. Its methods run synchronously on the request path and must return at once; an exception in one is ignored.
+- The core sends nothing anywhere else.
+
 ## Development
 
 ### Project Structure
@@ -550,7 +557,8 @@ routes; the stock server (`build_app()`) passes none. `job_registry` replaces th
 registry that completion webhooks wake waiting tools through, for a deployment whose replicas
 share one receiver URL: implement `deapi_mcp.webhooks.JobRegistry` (or subclass
 `JobCompletionRegistry`, relay `signal` to the other replicas and call `wake` where it arrives).
-Its `start`/`stop` run with the app's lifespan. Recorders for per-call outcomes and
+Its `start`/`stop` run with the app's lifespan. `observer` is a `CallObserver` for the calls
+(see [Call observer](#call-observer)). Recorders for per-call outcomes and
 rejected logins plug in through `deapi_mcp.observability`. Settings an overlay can use
 (`DEAPI_METRICS_TOKEN`, `DEAPI_METRICS_REDIS_DB`, `DEAPI_METRICS_PREFIX`) are already defined
 in `deapi_mcp.config`; the core itself never reads them.
