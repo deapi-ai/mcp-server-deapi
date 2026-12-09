@@ -148,6 +148,7 @@ async def text_to_image(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="image",
             )
 
             polling_manager = PollingManager(client, job_type="image")
@@ -285,6 +286,7 @@ async def image_to_image(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="image",
             )
 
             polling_manager = PollingManager(client, job_type="image")
@@ -351,6 +353,7 @@ async def image_to_text(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="image",
             )
 
             polling_manager = PollingManager(client, job_type="image")
@@ -631,6 +634,7 @@ async def image_remove_background(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="image",
             )
 
             polling_manager = PollingManager(client, job_type="image")
@@ -729,6 +733,7 @@ async def image_upscale(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="image",
             )
 
             polling_manager = PollingManager(client, job_type="image")

@@ -10,12 +10,14 @@ the API's and may change, so none is checked or quoted here; the API's own 422
 says what it refused.
 """
 
+import time
 from typing import Annotated, Any, Literal, Optional
 
 from deapi_sdk import is_web_search_unavailable
 from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
+from ..observability import notify_request_known
 
 WEB_AVAILABILITY_NOTE = "Web search is in limited availability; accounts without access get a 404."
 
@@ -84,6 +86,13 @@ def _web_error(e: DeapiAPIError) -> dict[str, Any]:
     code = e.code  # bounded, like the rest of the error text
     suffix = f" (code: {code})" if code else ""
     return {"success": False, "error": f"API error: {e}{suffix}"}
+
+
+def _report_web_request(found: Any, started: float) -> None:
+    """Tell the observer which request a web call created, when the answer names one."""
+    request_id = found.model_dump(exclude_unset=True).get("request_id")
+    if request_id is not None:
+        notify_request_known(str(request_id), "web", None, time.monotonic() - started)
 
 
 def _web_result(found: Any) -> dict[str, Any]:
@@ -216,6 +225,7 @@ async def web_search(
     try:
         client = get_client()
         async with client:
+            started = time.monotonic()
             async with client.call(write=True):
                 found = await client.sdk.web.search(
                     query=query,
@@ -237,6 +247,7 @@ async def web_search(
                         freshness_hours=freshness_hours,
                     ),
                 )
+            _report_web_request(found, started)
             return _web_result(found)
 
     except DeapiAPIError as e:
@@ -337,6 +348,7 @@ async def web_contents(
     try:
         client = get_client()
         async with client:
+            started = time.monotonic()
             async with client.call(write=True):
                 found = await client.sdk.web.contents(
                     urls=urls,
@@ -350,6 +362,7 @@ async def web_contents(
                         freshness_hours=freshness_hours,
                     ),
                 )
+            _report_web_request(found, started)
             return _web_result(found)
 
     except DeapiAPIError as e:

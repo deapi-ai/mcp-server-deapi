@@ -10,6 +10,7 @@ the call) and for the account tools, which return the API's answer unchanged.
 
 import http.cookiejar
 import re
+import time
 from collections.abc import Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import IO, Any, AsyncIterator, Awaitable, Callable, Dict, Optional, Tuple, Union
@@ -31,7 +32,7 @@ from .api_errors import (
 )
 from .attribution import sign_outbound
 from .config import secret_value, settings
-from .observability import note_network_error
+from .observability import note_network_error, notify_request_known
 from .outbound import identify_outbound
 from .schemas import (
     JobStatusResponse,
@@ -268,6 +269,7 @@ class DeapiClient:
         webhook_url: Optional[str] = None,
         webhook_secret: Optional[str] = None,
         model: Optional[str] = None,
+        category: Optional[str] = None,
     ) -> str:
         """Submit a job with an SDK method and return its request id.
 
@@ -276,9 +278,11 @@ class DeapiClient:
         webhook is tracked, so the poller wakes on the callback.
         """
         webhook, internal = self.webhook(webhook_url, webhook_secret)
+        started = time.monotonic()
         async with self.call(write=True, model=model):
             job = await send(webhook)
         request_id = str(job.request_id)
+        notify_request_known(request_id, category, model, time.monotonic() - started)
         if internal:
             # Tracking after submit is safe: a callback that beats us here is
             # kept by the registry and found already set.
