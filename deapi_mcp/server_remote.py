@@ -26,6 +26,7 @@ from .fastmcp_auth import (
     OAuthCorsMiddleware,
 )
 from .icons import WEBSITE_URL, favicon, mcp_icons, sized_icon
+from .observability import CallObserver, set_observer
 from .request_limit import RequestBodyLimitMiddleware, install_cut_body_log_filter
 
 # Import tool functions
@@ -314,6 +315,7 @@ def create_app(
     *,
     metrics: Any = None,
     job_registry: JobRegistry | None = None,
+    observer: CallObserver | None = None,
 ) -> Starlette:
     """Build the Starlette app from the core server, plus optional overlays.
 
@@ -323,7 +325,8 @@ def create_app(
     server passes nothing. ``job_registry`` replaces the in-process registry that
     completion webhooks wake waiting tools through; pass a shared one when several
     replicas serve the same receiver URL. Its ``start``/``stop`` run with the app's
-    lifespan while webhooks are on. Mutates ``server`` (auth, middleware) and the
+    lifespan while webhooks are on. ``observer`` is a hook for deployments to observe tool
+    calls (see ``CallObserver``); without one nothing is observed. Mutates ``server`` (auth, middleware) and the
     process-wide registry, so call it once per process per server.
     """
     server = server if server is not None else mcp
@@ -372,6 +375,13 @@ def create_app(
 
     if not any(isinstance(m, AttributionMiddleware) for m in server.middleware):
         server.middleware.insert(0, AttributionMiddleware())
+
+    # Owns each call's id, outcome label and observer notifications. Right inside attribution,
+    # so the client is known; the metrics overlay installs its own middleware further in.
+    from .call_lifecycle import CallLifecycleMiddleware
+
+    if not any(isinstance(m, CallLifecycleMiddleware) for m in server.middleware):
+        server.middleware.insert(1, CallLifecycleMiddleware())
 
     if metrics is not None:
         metrics.install(server)
@@ -468,6 +478,8 @@ def create_app(
 
     if job_registry is not None:
         set_job_registry(job_registry)
+    if observer is not None:
+        set_observer(observer)
 
     # Completion webhooks: only mounted when configured, so a server
     # that isn't using them exposes no receiver at all.
