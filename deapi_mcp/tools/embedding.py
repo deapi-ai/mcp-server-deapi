@@ -52,6 +52,7 @@ async def text_to_embedding(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="embedding",
             )
 
             polling_manager = PollingManager(client, job_type="embedding")

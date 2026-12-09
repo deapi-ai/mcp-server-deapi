@@ -1,5 +1,6 @@
 """Audio processing tools for deAPI MCP server."""
 
+import time
 from typing import Annotated, Any, Literal, Optional
 
 from deapi_sdk import is_sync_transcription_unavailable
@@ -7,6 +8,7 @@ from pydantic import Field
 
 from ..deapi_client import DeapiAPIError, get_client
 from ..middleware import ensure_model_cache
+from ..observability import notify_request_known
 from ..polling_manager import PollingManager
 from ..utils import prepare_audio_upload_async, prepare_video_upload_async, sdk_file
 from ._price_helpers import _to_number, get_model_defaults, get_model_features, get_model_limits
@@ -155,6 +157,7 @@ async def audio_transcription(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="audio",
             )
 
             polling_manager = PollingManager(client, job_type="audio")
@@ -292,6 +295,7 @@ async def audio_transcription_sync(
         client = get_client()
         async with client:
             upload = await prepare_audio_upload_async(audio, "source_file")
+            started = time.monotonic()
             async with client.call(write=True, model=model):
                 # A level means nothing without timestamps; the SDK turns them on for one.
                 done = await client.sdk.transcription.transcribe_sync(
@@ -302,7 +306,10 @@ async def audio_transcription_sync(
                 )
 
             # An empty, null or missing transcript is "" (a clip with no speech).
+            duration_s = time.monotonic() - started
             data = done.model_dump(exclude_unset=True)
+            if data.get("request_id") is not None:
+                notify_request_known(str(data["request_id"]), "audio", model, duration_s)
             result: dict[str, Any] = {
                 "success": True,
                 "result": done.transcription,
@@ -468,6 +475,7 @@ async def text_to_audio(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="audio",
             )
 
             polling_manager = PollingManager(client, job_type="audio")
@@ -636,6 +644,7 @@ async def video_file_transcription(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="audio",
             )
 
             polling_manager = PollingManager(client, job_type="audio")
@@ -762,6 +771,7 @@ async def video_url_transcription(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="audio",
             )
 
             polling_manager = PollingManager(client, job_type="audio")
@@ -985,6 +995,7 @@ async def text_to_music(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="audio",
             )
 
             polling_manager = PollingManager(client, job_type="audio")
@@ -1122,6 +1133,7 @@ async def audio_url_transcription(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="audio",
             )
 
             polling_manager = PollingManager(client, job_type="audio")

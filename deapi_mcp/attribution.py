@@ -93,14 +93,18 @@ def _port(url: httpx.URL) -> int | None:
     return {"http": 80, "https": 443}.get(url.scheme)
 
 
+def is_api_request(url: httpx.URL) -> bool:
+    """True when ``url`` points at the configured deAPI API host and port."""
+    api = httpx.URL(settings.deapi_api_base_url)
+    return url.host == api.host and _port(url) == _port(api)
+
+
 async def sign_outbound(request: httpx.Request) -> None:
     """httpx request hook: sign requests to the deAPI API that carry a Bearer token."""
     key = secret_value(settings.attribution_key)
     if not key:
         return
-    api = httpx.URL(settings.deapi_api_base_url)
-    url = request.url
-    if url.host != api.host or _port(url) != _port(api):
+    if not is_api_request(request.url):
         return
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):

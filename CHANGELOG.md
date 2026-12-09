@@ -3,12 +3,22 @@
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org/);
 releases are git tags `vX.Y.Z`.
 
-## Unreleased
+## 0.13.0
+
+Every tool call gets an id, sent to the deAPI API as a header, and deployments get a hook to observe tool calls. Tools, parameters and results are unchanged.
+
+### Added
+- `deapi_mcp.observability.current_call_id`: the id of the running tool call (a random UUID, lower case).
+- `CallObserver`, `set_observer()` and `get_observer()` in `deapi_mcp.observability`, and `create_app(observer=)`: a hook that sees each call's id, tool name, client, outcome and duration, the jobs it created and its waiting. It does nothing by default, runs synchronously and must return at once; an exception in it is ignored.
+- `deapi_mcp.deapi_client.OUTBOUND_HOOKS`, the request hooks of the shared connection pool.
+- `X-Request-Id` (the call id) and `User-Agent: deapi-mcp/<version> deapi-sdk/<version>` on requests to the host and port of `DEAPI_API_BASE_URL`, and to no other host.
 
 ### Fixed
 - `video_description_price` accepts `platform='instagram'`. Instagram links, like TikTok links, cannot be quoted from the URL; quote them with `duration_seconds` and the platform.
 
 ### Changed
+- The life of a call (`begin_call`, `classify`, `end_call`) is now run by a core middleware, so an overlay must stop calling `begin_call` itself: a nested one writes its notes to its own `CallOutcome`, so the observer would get `internal_error` for calls that failed.
+- `report_connection` sends the same `User-Agent`.
 - Transcription and video description tools list Instagram among the supported link sources.
 - Image tool descriptions no longer name the retired `gpt-image-1.5`; the quality-tier example is `gpt-image-2.6`.
 - `tests/fixtures/catalogue_slugs.json` refreshed from `/api/v2/models` (adds `FluidSpeechPro`, drops `gpt-image-1.5`).

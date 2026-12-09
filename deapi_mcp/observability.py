@@ -10,14 +10,19 @@ injects its recorders through the sinks below; with nothing injected every sink
 is a no-op, so the core records nothing and depends on nothing.
 """
 
+import inspect
+import logging
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, fields
-from typing import Any, Callable, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional, Protocol
 
 from fastmcp.exceptions import NotFoundError
 from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from pydantic import ValidationError as PydanticValidationError
+
+logger = logging.getLogger(__name__)
 
 _NO_BALANCE_CODES = ("insufficient_balance", "key_limit_exceeded")
 _REJECTED_REASONS = (
@@ -197,3 +202,134 @@ def record_auth_rejected(reason: str) -> None:
     :func:`set_auth_rejected_sink`.
     """
     _auth_rejected_sink(reason)
+
+
+# ---------------------------------------------------------------------------
+# Call observer: an optional hook for deployments, plus a per-call id
+# ---------------------------------------------------------------------------
+
+current_call_id: ContextVar[Optional[str]] = ContextVar("deapi_mcp_call_id", default=None)
+
+
+class CallObserver(Protocol):
+    """Hook for deployments to observe tool calls.
+
+    Methods are called synchronously on the request path, so an implementation
+    must return at once and never block; an exception is ignored and logged.
+    Every method does nothing by default.
+
+    ``outcome`` (``tool_finished``) is the single label the core classifies the
+    call into (the value ``classify`` returns), or ``cancelled`` when the call was
+    cancelled. In ``wait_finished``, ``result`` is one of ``done``, ``failed``,
+    ``pending``, ``rate_limited`` or ``error``, and ``outcome`` is ``None`` for
+    ``done``, otherwise one of ``job_failed``, ``job_rejected``, ``rate_limited``,
+    ``wait-budget``, ``network``, ``deapi_error`` or ``cancelled``.
+    """
+
+    def tool_started(self, call_id: str, tool: str, client: str | None) -> None: ...
+
+    def tool_finished(self, call_id: str, tool: str, outcome: str, duration_s: float) -> None: ...
+
+    def request_known(
+        self,
+        call_id: str,
+        request_id: str,
+        category: str | None,
+        model: str | None,
+        duration_s: float,
+    ) -> None: ...
+
+    def wait_started(self, call_id: str, request_id: str) -> None: ...
+
+    def wait_finished(
+        self, call_id: str, request_id: str, result: str, polls: int, outcome: str | None
+    ) -> None: ...
+
+
+class _NoopObserver:
+    """Default observer: observe nothing."""
+
+    def tool_started(self, call_id: str, tool: str, client: str | None) -> None:
+        """Do nothing."""
+
+    def tool_finished(self, call_id: str, tool: str, outcome: str, duration_s: float) -> None:
+        """Do nothing."""
+
+    def request_known(
+        self,
+        call_id: str,
+        request_id: str,
+        category: str | None,
+        model: str | None,
+        duration_s: float,
+    ) -> None:
+        """Do nothing."""
+
+    def wait_started(self, call_id: str, request_id: str) -> None:
+        """Do nothing."""
+
+    def wait_finished(
+        self, call_id: str, request_id: str, result: str, polls: int, outcome: str | None
+    ) -> None:
+        """Do nothing."""
+
+
+_observer: CallObserver = _NoopObserver()
+_OBSERVER_WARNING_INTERVAL_S = 60.0
+_last_observer_warning: Optional[float] = None
+
+
+def set_observer(observer: Optional[CallObserver]) -> None:
+    """Install the call observer (or reset to the default, which does nothing, with ``None``)."""
+    global _observer
+    _observer = observer if observer is not None else _NoopObserver()
+
+
+def get_observer() -> CallObserver:
+    """Return the installed call observer."""
+    return _observer
+
+
+def notify(event: str, *args: Any) -> None:
+    """Call ``event`` on the observer, never letting it affect the tool call.
+
+    Any ``Exception`` is swallowed (including the ``AttributeError`` of an observer
+    that lacks the method), a returned coroutine is closed, and at most one
+    warning a minute is logged, naming only the exception class.
+    """
+    global _last_observer_warning
+    try:
+        result = getattr(get_observer(), event)(*args)
+        if inspect.iscoroutine(result):
+            result.close()
+    except Exception as exc:
+        now = time.monotonic()
+        if (
+            _last_observer_warning is None
+            or now - _last_observer_warning >= _OBSERVER_WARNING_INTERVAL_S
+        ):
+            _last_observer_warning = now
+            logger.warning("Call observer failed: %s", type(exc).__name__)
+
+
+def notify_request_known(
+    request_id: str, category: Optional[str], model: Optional[str], duration_s: float
+) -> None:
+    """Tell the observer which API request the current call created."""
+    call_id = current_call_id.get()
+    if call_id is not None:
+        notify("request_known", call_id, request_id, category, model, duration_s)
+
+
+def notify_wait_started(request_id: str) -> None:
+    """Tell the observer the current call began waiting for ``request_id``."""
+    call_id = current_call_id.get()
+    if call_id is not None:
+        notify("wait_started", call_id, request_id)
+
+
+def notify_wait_finished(request_id: str, result: str, polls: int, outcome: Optional[str]) -> None:
+    """Tell the observer the wait for ``request_id`` ended."""
+    call_id = current_call_id.get()
+    if call_id is not None:
+        notify("wait_finished", call_id, request_id, result, polls, outcome)

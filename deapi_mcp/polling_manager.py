@@ -5,11 +5,18 @@ import logging
 import time
 from typing import Optional
 
+from deapi_sdk import NetworkError as SdkNetworkError
 from fastmcp import Context
 
 from .config import PollingConfig, settings
 from .deapi_client import DeapiAPIError, DeapiClient
-from .observability import forget_api_error, note_job_failure
+from .observability import (
+    classify_job,
+    forget_api_error,
+    note_job_failure,
+    notify_wait_finished,
+    notify_wait_started,
+)
 from .schemas import JobStatus, JobStatusResponse, ToolResult
 from .webhooks import get_job_registry
 
@@ -52,11 +59,16 @@ class PollingManager:
                 result says so (`in_progress`), with the job_id to resume from.
         """
         self.client = client
+        self._attempt = 0  # status reads made by the current wait
         self.job_type = job_type
         self.config: PollingConfig = settings.get_polling_config(job_type)
         self.max_wait = min(
             max_wait if max_wait is not None else settings.tool_max_wait, self.config.timeout
         )
+
+    def _finished(self, job_id: str, result: str, polls: int, outcome: Optional[str]) -> None:
+        """Tell the call observer (if any) that the wait for ``job_id`` ended."""
+        notify_wait_finished(job_id, result, polls, outcome)
 
     async def _wait_before_next_poll(self, job_id: str, delay: float, remaining: float) -> None:
         """Pause between status checks.
@@ -142,9 +154,16 @@ class PollingManager:
         """
         ctx = ctx or _current_context()
         result: Optional[ToolResult] = None
+        self._attempt = 0
+        notify_wait_started(job_id)
         try:
             result = await self._poll_until_complete(job_id, ctx)
             return result
+        except asyncio.CancelledError:
+            # The wait never reached one of its own exits; close it before the
+            # cancellation goes on, so the observer is not left with a start.
+            self._finished(job_id, "error", self._attempt, "cancelled")
+            raise
         finally:
             # Once the job is over nobody will listen for it again. A job still
             # running stays tracked, so a later check_job_status(wait_seconds)
@@ -174,6 +193,7 @@ class PollingManager:
 
         while True:
             attempt += 1
+            self._attempt = attempt
             elapsed = time.time() - start_time
 
             # Poll job status
@@ -210,7 +230,7 @@ class PollingManager:
                         ctx, 100.0, reported, f"Job {job_id} completed after {elapsed:.0f}s"
                     )
 
-                    return ToolResult(
+                    done = ToolResult(
                         success=True,
                         job_id=job_id,
                         status=current_status,
@@ -227,6 +247,10 @@ class PollingManager:
                             "attempts": attempt,
                         },
                     )
+                    # Told after the result is built: a failure in building it must
+                    # not end the wait twice (the handler below would report it again).
+                    self._finished(job_id, "done", attempt, None)
+                    return done
 
                 elif current_status.is_failure:
                     note_job_failure(status_data.error_reason)
@@ -238,7 +262,7 @@ class PollingManager:
                     # The tool result carries the error to the client.
                     logger.info("Job %s failed: %s", job_id, error_msg)
 
-                    return ToolResult(
+                    failed = ToolResult(
                         success=False,
                         job_id=job_id,
                         status=current_status,
@@ -251,6 +275,10 @@ class PollingManager:
                             "attempts": attempt,
                         },
                     )
+                    self._finished(
+                        job_id, "failed", attempt, classify_job(status_data.error_reason)
+                    )
+                    return failed
 
                 # Job still in progress, wait before next poll
                 if status_data.progress is not None:
@@ -265,7 +293,7 @@ class PollingManager:
                 if remaining <= 0:
                     elapsed = time.time() - start_time
                     logger.debug("Job %s still running after %.0fs", job_id, elapsed)
-                    return ToolResult(
+                    pending = ToolResult(
                         success=True,
                         in_progress=True,
                         job_id=job_id,
@@ -273,6 +301,8 @@ class PollingManager:
                         progress=last_progress,
                         metadata={"elapsed_time": elapsed, "attempts": attempt},
                     )
+                    self._finished(job_id, "pending", attempt, "wait-budget")
+                    return pending
                 await self._wait_before_next_poll(job_id, current_delay, remaining)
                 current_delay = self._calculate_next_delay(current_delay, attempt)
 
@@ -287,6 +317,7 @@ class PollingManager:
                 if e.status_code == 429:
                     # Not the outcome of the call: the call hands back a running job.
                     forget_api_error()
+                    self._finished(job_id, "rate_limited", attempt, "rate_limited")
                     return ToolResult(
                         success=True,
                         in_progress=True,
@@ -300,6 +331,7 @@ class PollingManager:
 
                 # If it's a 404, the job might not exist
                 if e.status_code == 404:
+                    self._finished(job_id, "error", attempt, "deapi_error")
                     return ToolResult(
                         success=False,
                         job_id=job_id,
@@ -317,6 +349,7 @@ class PollingManager:
                     current_delay = self._calculate_next_delay(current_delay, attempt)
                 else:
                     # Too many errors, give up
+                    self._finished(job_id, "error", attempt, "deapi_error")
                     return ToolResult(
                         success=False,
                         job_id=job_id,
@@ -334,6 +367,12 @@ class PollingManager:
                     "The job may still complete; query it with check_job_status."
                 )
                 logger.warning("Could not read the status of job %s", job_id, exc_info=True)
+                self._finished(
+                    job_id,
+                    "error",
+                    attempt,
+                    "network" if isinstance(e, SdkNetworkError) else "deapi_error",
+                )
                 return ToolResult(
                     success=False,
                     job_id=job_id,

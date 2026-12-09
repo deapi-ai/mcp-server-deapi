@@ -206,6 +206,7 @@ async def image_to_video(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="video",
             )
 
             polling_manager = PollingManager(client, job_type="video")
@@ -327,6 +328,7 @@ async def text_to_video(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="video",
             )
 
             polling_manager = PollingManager(client, job_type="video")
@@ -595,6 +597,7 @@ async def audio_to_video(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="video",
             )
 
             polling_manager = PollingManager(client, job_type="video")
@@ -767,6 +770,7 @@ async def video_description(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="video",
             )
 
             polling_manager = PollingManager(client, job_type="video")
@@ -917,6 +921,7 @@ async def video_upscale(
                 webhook_url=webhook_url,
                 webhook_secret=webhook_secret,
                 model=model,
+                category="video",
             )
 
             polling_manager = PollingManager(client, job_type="video")

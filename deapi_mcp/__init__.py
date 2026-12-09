@@ -6,8 +6,8 @@ and layer a metrics/observability overlay on top via
 
 Entry points (see :mod:`deapi_mcp.server_remote`):
     - ``register_core_tools(server)`` — register every deAPI tool on a FastMCP instance
-    - ``create_app(server=None, *, metrics=None)`` — build the Starlette app; ``metrics``
-      is an optional overlay the core never requires
+    - ``create_app(server=None, *, metrics=None, job_registry=None, observer=None)`` — build
+      the Starlette app; ``metrics`` is an optional overlay the core never requires
     - ``build_app()`` — the stock server app: the core with no overlay
     - ``main()`` — uvicorn entry point
 

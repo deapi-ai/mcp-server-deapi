@@ -36,6 +36,7 @@ from .attribution_store import client_key, conn_key, get_attribution_store
 from .auth import current_deapi_token
 from .config import secret_value, settings
 from .deapi_client import _shared_http_client
+from .observability import current_call_id
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +121,8 @@ async def report_connection(token: str, attribution: Attribution, hour: str) -> 
         return
     # Signed by the outbound hook with this attribution, also when called outside a request
     reset = current_attribution.set(attribution)
+    # A background report must not carry the id of the call that happened to start it
+    reset_call = current_call_id.set(None)
     try:
         if not await get_attribution_store().claim(
             conn_key(token_fingerprint(key, token), attribution, hour)
@@ -136,6 +139,7 @@ async def report_connection(token: str, attribution: Attribution, hour: str) -> 
     except Exception as exc:  # a lost report must never surface
         warn_throttled("MCP connection report failed: %s", type(exc).__name__)
     finally:
+        current_call_id.reset(reset_call)
         current_attribution.reset(reset)
 
 
